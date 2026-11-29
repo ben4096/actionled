@@ -1,0 +1,185 @@
+"""Settings: defaults, persisted as JSON in the data folder, editable from the web page.
+
+Home Assistant's URL and token come only from the environment (the Unraid template):
+the web page has no login, so it must not be able to send the token elsewhere.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import uuid
+from dataclasses import asdict, dataclass, field, fields
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+
+def data_dir() -> Path:
+    env = os.environ.get("ACTIONLED_DATA")
+    if env:
+        return Path(env)
+    if Path("/config").is_dir():
+        return Path("/config")
+    return Path.home() / ".actionled"
+
+
+PAGE_TYPES = ("clock", "date", "weather", "text", "ha")
+
+
+def default_pages() -> list[dict]:
+    return [
+        {"id": "clock", "type": "clock", "enabled": True},
+        {"id": "date", "type": "date", "enabled": True},
+        {"id": "weather", "type": "weather", "enabled": True},
+    ]
+
+
+@dataclass
+class Settings:
+    # panel
+    panel_address: str = ""  # empty: use the first LED_BLE_* device found
+    width: int = 64
+    height: int = 16
+    chunk_size: int = 244
+    fast_write: bool = True
+    brightness: int | None = None
+    # carousel
+    page_seconds: float = 10.0
+    notify_seconds: float = 15.0
+    clock_color: str = "e0e0ff"
+    date_color: str = "ffb040"
+    # weather (Open-Meteo, no key)
+    latitude: float = 48.8566
+    longitude: float = 2.3522
+    # rendering
+    font: str = ""  # empty: first bundled/system font that exists
+    font_size: int = 11
+    clock_font: str = ""
+    clock_size: int = 16
+    scroll_step: int = 2
+    scroll_ms: int = 60
+    # Home Assistant (URL and token come from the environment)
+    ha_event: str = "actionled_notify"
+    # carousel pages, in display order
+    pages: list[dict] = field(default_factory=default_pages)
+
+    # ---- persistence -------------------------------------------------------
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Settings":
+        path = path or data_dir() / "settings.json"
+        s = cls()
+        if path.exists():
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                s.update(raw)
+            except Exception as error:
+                log.error("cannot read %s (%s); using defaults", path, error)
+        if os.environ.get("PANEL_ADDRESS"):
+            s.panel_address = os.environ["PANEL_ADDRESS"].strip()
+        return s
+
+    def save(self, path: Path | None = None) -> None:
+        path = path or data_dir() / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        _chown(path)
+
+    # ---- editing -----------------------------------------------------------
+
+    def update(self, values: dict) -> list[str]:
+        """Apply known keys with type coercion; return the keys that changed."""
+        changed = []
+        types = {f.name: f.type for f in fields(self)}
+        for key, value in values.items():
+            if key not in types:
+                continue
+            if key == "pages":
+                value = [normalize_page(p) for p in value]
+            else:
+                value = _coerce(key, types[key], value)
+            if getattr(self, key) != value:
+                setattr(self, key, value)
+                changed.append(key)
+        return changed
+
+    def public(self) -> dict:
+        data = asdict(self)
+        data.pop("pages")
+        return data
+
+
+def _coerce(key: str, type_name, value):
+    t = str(type_name)
+    if value is None or value == "":
+        if "None" in t:
+            return None
+        if t == "str":
+            return ""
+    try:
+        if t.startswith("bool"):
+            return value if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")
+        if t.startswith("int"):
+            return int(value)
+        if t.startswith("float"):
+            return float(value)
+        return str(value).strip()
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid value for {key}: {value!r}")
+
+
+def normalize_page(page: dict) -> dict:
+    kind = page.get("type")
+    if kind not in PAGE_TYPES:
+        raise ValueError(f"unknown page type {kind!r}")
+    out = {
+        "id": str(page.get("id") or uuid.uuid4().hex[:8]),
+        "type": kind,
+        "enabled": bool(page.get("enabled", True)),
+    }
+    if kind in ("text", "ha"):
+        out["name"] = str(page.get("name") or "").strip()
+        out["color"] = str(page.get("color") or "ffffff")
+        out["icon"] = page.get("icon") or None
+    if kind == "text":
+        out["text"] = str(page.get("text") or "").strip()
+        if not out["text"]:
+            raise ValueError("a text page needs some text")
+    if kind == "ha":
+        out["template"] = str(page.get("template") or "").strip()
+        if not out["template"]:
+            raise ValueError("a Home Assistant page needs a template")
+    return out
+
+
+def _chown(path: Path) -> None:
+    uid, gid = os.environ.get("PUID"), os.environ.get("PGID")
+    if uid and gid and hasattr(os, "chown"):
+        try:
+            os.chown(path, int(uid), int(gid))
+        except OSError:
+            pass
+
+
+def setup_logging(verbose: bool = False) -> None:
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", "%Y-%m-%d %H:%M:%S")
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    console = logging.StreamHandler()
+    console.setFormatter(fmt)
+    root.addHandler(console)
+    try:
+        d = data_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        fh = RotatingFileHandler(d / "actionled.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8")
+        fh.setFormatter(fmt)
+        root.addHandler(fh)
+    except OSError as error:
+        log.warning("no log file: %s", error)
+    logging.getLogger("bleak").setLevel(logging.WARNING)
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)

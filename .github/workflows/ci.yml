@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Run tests
+        run: python -m pytest tests/ -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          load: true
+          tags: actionled:ci
+      - name: Check that it starts and serves (no Bluetooth on the runner)
+        run: |
+          docker run -d --name actionled-ci -p 8770:8770 actionled:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8770/api/status >/dev/null 2>&1; then
+              echo "Web interface is up"; exit 0
+            fi
+            sleep 2
+          done
+          docker logs actionled-ci
+          exit 1
+      - name: Container logs
+        if: always()
+        run: docker logs actionled-ci || true
