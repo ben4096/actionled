@@ -204,6 +204,14 @@ def test_kept_notifications_wait_for_the_screen(tmp_path, monkeypatch):
     assert [n.label for n in d.notices] == ["message: Louis - nouvelle note"] and not d.held
 
 
+def test_icons_are_12x12_in_the_palette():
+    from actionled.icons import ICONS, PALETTE
+
+    for name, rows in ICONS.items():
+        assert len(rows) == 12 and all(len(row) == 12 for row in rows), name
+        assert set("".join(rows)) <= set(PALETTE) | {"."}, name
+
+
 def test_emoji_the_font_lacks_are_dropped():
     r = Renderer(Settings())
     assert r.drawable("📊 Louis — nouvelle note\nMathématiques : 15/20") == "Louis — nouvelle note Mathématiques : 15/20"

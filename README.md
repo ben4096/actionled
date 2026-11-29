@@ -90,8 +90,9 @@ in the morning, not for "will be home soon".
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
-Icons: `alert`, `bell`, `check`, `cloud`, `dishwasher`, `door`, `fog`, `gift`, `heart`, `info`, `partly_cloudy`,
-`printer`, `rain`, `school`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`. Characters the font
+Icons: `alarm`, `alert`, `backpack`, `bell`, `chart`, `check`, `cloud`, `dishwasher`, `door`, `fog`,
+`gift`, `graduation`, `heart`, `home`, `info`, `memo`, `no_entry`, `partly_cloudy`, `printer`, `rain`,
+`school`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`. Characters the font
 cannot draw (most emoji) are left out.
 
 Effects (`"effect"` in `/api/notify`, or per page): `scroll` (default: only when the text is too long),
