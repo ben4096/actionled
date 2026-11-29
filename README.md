@@ -94,6 +94,8 @@ Reverse-engineered, checked on a real ACT1025:
   (option `00` for the first, `02` after).
   PNG: kind `02`, tail `00 65`, final ack `05 00 02 00 03`.
   GIF: kind `03`, tail `02 65`, final ack `05 00 03 00 03`.
+- Frame acks look like `05 00 KK 00 SS`; command replies like `05 00 CC 80 SS` (brightness:
+  `05 00 04 80 01`). Telling them apart matters: a late command reply is not a frame ack.
 - The panel acknowledges some frames it does not display (iPixel-style text frames), so only an ack
   *and* a look at the panel prove a command works.
 - Writes without response are about 4× faster than acknowledged writes, and the CRC plus the final ack
