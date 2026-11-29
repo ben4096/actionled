@@ -178,6 +178,65 @@ ICONS: dict[str, list[str]] = {
     ],
 }
 
+ICONS.update({
+    "washer": [
+        "WWWWWWWWWWWW",
+        "W.B.B.....GW",
+        "WWWWWWWWWWWW",
+        "W..........W",
+        "W...CCCC...W",
+        "W..C....C..W",
+        "W.C......C.W",
+        "W.C......C.W",
+        "W..C....C..W",
+        "W...CCCC...W",
+        "W..........W",
+        "WWWWWWWWWWWW",
+    ],
+    "printer": [
+        "OOOOOOOOOOOO",
+        "O..........O",
+        "O....WW....O",
+        "O....WW....O",
+        "O.....W....O",
+        "O..........O",
+        "O..........O",
+        "O...gggg...O",
+        "O..gggggg..O",
+        "O.WWWWWWWW.O",
+        "O..........O",
+        "OOOOOOOOOOOO",
+    ],
+    "door": [
+        "..OOOOOOOO..",
+        "..O......O..",
+        "..O......O..",
+        "..O......O..",
+        "..O......O..",
+        "..O....YYO..",
+        "..O......O..",
+        "..O......O..",
+        "..O......O..",
+        "..O......O..",
+        "..O......O..",
+        "OOOOOOOOOOOO",
+    ],
+    "thermometer": [
+        ".....WW.....",
+        "....W..W....",
+        "....W..W....",
+        "....W..W....",
+        "....WRRW....",
+        "....WRRW....",
+        "....WRRW....",
+        "...WRRRRW...",
+        "..WRRRRRRW..",
+        "..WRRRRRRW..",
+        "...WRRRRW...",
+        "....WWWW....",
+    ],
+})
+
 ICON_SIZE = 12
 
 

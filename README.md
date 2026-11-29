@@ -80,8 +80,8 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
-Icons: `alert`, `bell`, `check`, `cloud`, `fog`, `heart`, `info`, `partly_cloudy`, `rain`, `snow`,
-`storm`, `sun`.
+Icons: `alert`, `bell`, `check`, `cloud`, `door`, `fog`, `heart`, `info`, `partly_cloudy`, `printer`,
+`rain`, `snow`, `storm`, `sun`, `thermometer`, `washer`.
 
 ## The protocol
 
