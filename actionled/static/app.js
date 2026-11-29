@@ -57,6 +57,13 @@ async function pollStatus() {
     const err = $("#panel-error");
     err.hidden = !s.last_error;
     err.textContent = s.last_error || "";
+    $("#btn-screen").textContent = s.screen.on ? "Turn screen off" : "Turn screen on";
+    $("#btn-screen").dataset.on = s.screen.on ? "1" : "0";
+    if (document.activeElement !== $("#brightness")) {
+      $("#brightness").value = s.screen.brightness;
+      $("#brightness-value").textContent = s.screen.brightness + "%";
+    }
+    if (!s.screen.on) setChip($("#chip-panel"), "Screen off", "warn");
     $("#btn-pause").hidden = s.paused_minutes > 0;
     $("#btn-resume").hidden = !(s.paused_minutes > 0);
     let haText = s.ha.configured ? `${label}${s.ha.version ? " (" + s.ha.version + ")" : ""} — ${s.ha.url}` : label;
@@ -115,7 +122,7 @@ notifyForm.addEventListener("submit", async (ev) => {
   if (f.seconds.value) body.seconds = Number(f.seconds.value);
   try {
     const r = await api("POST", "/api/notify", body);
-    $("#notify-result").textContent = r.kind === "gif" ? "Sent (scrolling text, a few seconds to upload)" : "Sent";
+    $("#notify-result").textContent = r.kind === "text" ? "Sent (the panel scrolls it)" : r.kind === "gif" ? "Sent (scrolling GIF, a few seconds to upload)" : "Sent";
     setTimeout(() => refreshPreview(true), 3000);
   } catch (e) {
     $("#notify-result").textContent = "Error: " + e.message;
@@ -261,6 +268,19 @@ settingsForm.addEventListener("submit", async (ev) => {
   } catch (e) {
     $("#settings-result").textContent = "Error: " + e.message;
   }
+});
+
+// ---- screen ----------------------------------------------------------------
+
+$("#btn-screen").addEventListener("click", async (ev) => {
+  const on = ev.target.dataset.on !== "1";
+  try { await api("POST", "/api/power", { on }); } catch (e) { alert(e.message); }
+  pollStatus();
+});
+$("#brightness").addEventListener("input", (ev) => { $("#brightness-value").textContent = ev.target.value + "%"; });
+$("#brightness").addEventListener("change", async (ev) => {
+  try { await api("POST", "/api/brightness", { level: Number(ev.target.value) }); } catch (e) { alert(e.message); }
+  pollStatus();
 });
 
 // ---- pause -----------------------------------------------------------------

@@ -8,8 +8,11 @@ Protocol notes, checked on a real ACT1025 (64x16):
   split in 12 KB windows (option 0 for the first window, 2 for the next ones);
   PNG: kind 02, tail `00 65`, final ack `05 00 02 00 03`;
   GIF: kind 03, tail `02 65`, final ack `05 00 03 00 03`;
-- the panel acks some frames it does not display (e.g. iPixel-style text frames),
-  so only the image and GIF routes are used.
+- native text (the panel scrolls it itself): `05 00 12 80 07`, `07 00 08 80 01 00 03`,
+  then len(2 LE) + `00 01 00` + size(4 LE) + crc32(4 LE) + `00 65` + text record
+  (see render.encode_text_record), as validated by the Bk-Light-AppBypass project;
+- the panel acks some frames it does not display (e.g. iPixel-style text frames
+  with a slot byte instead of `00 65`), so an ack alone proves nothing.
 """
 
 from __future__ import annotations
@@ -58,9 +61,20 @@ def frame_bytes(kind: int, payload: bytes) -> list[bytes]:
     return out
 
 
+def text_frame(record: bytes) -> bytes:
+    body = b"\x00\x01\x00" + len(record).to_bytes(4, "little")
+    body += binascii.crc32(record).to_bytes(4, "little") + b"\x00\x65" + record
+    return (len(body) + 2).to_bytes(2, "little") + body
+
+
+TEXT_OPEN = (bytes.fromhex("0500128007"), bytes.fromhex("07000880010003"))
+
+
 class Panel:
     def __init__(self, address: str = "", chunk_size: int = 244, fast_write: bool = True,
                  ack_timeout: float = 10.0) -> None:
+        # Commands replayed after every (re)connection, e.g. the brightness.
+        self.after_connect: list[bytes] = []
         self.address = address
         self.found_address: str | None = None
         self.chunk_size = chunk_size
@@ -166,6 +180,9 @@ class Panel:
             await self._expect(lambda d: d[2:4] == b"\x05\x80", 3.0)
         except TimeoutError:
             log.debug("no reply to the second handshake step")
+        for command in self.after_connect:
+            await self._client.write_gatt_char(WRITE_UUID, command, response=True)
+            log.info("after connect: sent %s", command.hex(" "))
 
     async def close(self) -> None:
         async with self._lock:
@@ -250,6 +267,28 @@ class Panel:
 
         await self._run(op)
 
+    async def send_text(self, record: bytes) -> None:
+        """Send a native text record; the panel scrolls it on its own."""
+        frame = text_frame(record)
+
+        async def op() -> None:
+            self._drain()
+            start = time.monotonic()
+            for command in TEXT_OPEN:
+                await self._client.write_gatt_char(WRITE_UUID, command, response=False)
+                await asyncio.sleep(0.06)
+            await self._write(frame)
+            try:
+                ack = await self._expect(lambda d: len(d) == 5 and d[0] == 0x05, 4.0 + len(frame) / 1000)
+                log.info("sent native text %d B in %.1fs (ack %s)", len(frame), time.monotonic() - start,
+                         ack.hex(" "))
+            except TimeoutError:
+                # The reference sender never waits for one: not an error, just unknown.
+                log.info("sent native text %d B (no ack)", len(frame))
+            self.last_upload = {"bytes": len(frame), "seconds": round(time.monotonic() - start, 2)}
+
+        await self._run(op)
+
     async def _command(self, payload: bytes, label: str) -> None:
         async def op() -> None:
             self._drain()
@@ -262,9 +301,12 @@ class Panel:
 
         await self._run(op)
 
+    @staticmethod
+    def brightness_command(level: int) -> bytes:
+        return bytes([5, 0, 4, 0x80, max(0, min(100, int(level)))])
+
     async def set_brightness(self, level: int) -> None:
-        level = max(0, min(100, int(level)))
-        await self._command(bytes([5, 0, 4, 0x80, level]), f"brightness {level}")
+        await self._command(self.brightness_command(level), f"brightness {level}")
 
     async def set_power(self, on: bool) -> None:
         await self._command(bytes([5, 0, 7, 1, 1 if on else 0]), f"power {'on' if on else 'off'}")

@@ -10,7 +10,7 @@ from string import hexdigits
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps, ImageSequence
 
-from .icons import ICON_SIZE, ICONS, draw_icon
+from .icons import ICON_SIZE, ICONS, PALETTE, draw_icon
 from .settings import Settings
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -29,13 +29,46 @@ CLOCK_FONTS = [
 
 @dataclass
 class Frame:
-    kind: str  # "png" or "gif"
+    kind: str  # "png", "gif", or "text" (native text record the panel scrolls itself)
     data: bytes
     seconds: float = 0.0  # length of one animation loop (0 for a still image)
+    preview: bytes | None = None  # image for the web page when data is not one
 
     @property
     def mime(self) -> str:
-        return "image/gif" if self.kind == "gif" else "image/png"
+        return "image/png" if self.kind == "png" else "image/gif"
+
+    @property
+    def image(self) -> bytes:
+        return self.preview if self.preview is not None else self.data
+
+
+GLYPH_W, GLYPH_H = 8, 10
+MAX_GLYPHS = 255
+NATIVE_PX_PER_S = 30  # rough panel scroll speed at speed 80, used only to time notifications
+
+
+def encode_text_record(tiles: list[tuple[tuple, tuple, bytes]], effect: int = 1, speed: int = 80) -> bytes:
+    """Native text record: per 8x10 tile its colour, background and 10 row bytes (bit 0 = left)."""
+    n = len(tiles)
+    fg0, bg0, glyph0 = tiles[0]
+    body = bytearray([n & 0xFF, 0x00, 0x01, 0x01, effect & 0xFF, max(0, min(100, speed)), 0x00])
+    body += bytes(fg0) + bytes(bg0) + b"\x00\x00" + bytes(fg0) + bytes(bg0)
+    body += glyph0 + b"\x00" * (4 if n > 1 else 3)
+    for i, (fg, bg, glyph) in enumerate(tiles[1:], start=1):
+        body += bytes(fg) + bytes(bg) + glyph + b"\x00" * (4 if i < n - 1 else 3)
+    return bytes(body)
+
+
+def _tile_bytes(img: Image.Image, x: int) -> bytes:
+    rows = bytearray()
+    for y in range(GLYPH_H):
+        row = 0
+        for i in range(GLYPH_W):
+            if img.getpixel((x + i, y)):
+                row |= 1 << i
+        rows.append(row)
+    return bytes(rows)
 
 
 def parse_color(value) -> tuple[int, int, int]:
@@ -73,6 +106,17 @@ class Renderer:
         self.ms = max(20, s.scroll_ms)
         self.clock_color = s.clock_color
         self.date_color = s.date_color
+        self.native = s.native_scroll
+        self.native_speed = s.native_speed
+        self.glyph_font = _load_font(s.font, TEXT_FONTS, s.native_font_size)
+        # software dimming applies only when the panel's own brightness command is not used
+        self.dim = max(0, min(100, s.brightness)) / 100 if s.brightness_mode == "software" else 1.0
+
+    def _c(self, rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+        return rgb if self.dim >= 1 else tuple(int(v * self.dim) for v in rgb)
+
+    def _dimmed(self, img: Image.Image) -> Image.Image:
+        return img if self.dim >= 1 else img.point(lambda v: int(v * self.dim))
 
     # ---- helpers ----------------------------------------------------------
 
@@ -86,14 +130,19 @@ class Renderer:
         ascent, descent = self.font.getmetrics()
         return (self.h - (ascent + descent)) // 2
 
-    @staticmethod
-    def _png(img: Image.Image) -> bytes:
+    def _png(self, img: Image.Image) -> bytes:
         buf = BytesIO()
-        img.save(buf, format="PNG")
+        self._dimmed(img).save(buf, format="PNG")
         return buf.getvalue()
 
+    def _gif(self, frames: list[Image.Image], durations, palette_src: Image.Image) -> bytes:
+        if self.dim < 1:
+            frames = [self._dimmed(f) for f in frames]
+            palette_src = self._dimmed(palette_src)
+        return self._gif_raw(frames, durations, palette_src)
+
     @staticmethod
-    def _gif(frames: list[Image.Image], durations, palette_src: Image.Image) -> bytes:
+    def _gif_raw(frames: list[Image.Image], durations, palette_src: Image.Image) -> bytes:
         # The smallest palette that holds every colour keeps LZW codes short: text
         # frames use 2-8 colours, and every byte costs upload time over Bluetooth.
         used = palette_src.getcolors(256)
@@ -124,6 +173,9 @@ class Renderer:
                 draw_icon(img, icon)
             return Frame("png", self._png(img))
 
+        if self.native:
+            return self.native_text(text, fg, icon, bgc)
+
         gap = 24
         strip = width + gap
         frames = []
@@ -142,6 +194,78 @@ class Renderer:
         if icon:
             draw_icon(palette_src, icon)
         return Frame("gif", self._gif(frames, self.ms, palette_src), len(frames) * self.ms / 1000)
+
+    # ---- native text: the panel scrolls it itself ---------------------------
+
+    def native_text(self, text: str, fg: tuple, icon: str | None, bgc: tuple) -> Frame:
+        """Draw the line with a real font, cut it into 8x10 tiles and send them as "glyphs".
+
+        The panel lays its glyphs side by side, so proportional text keeps its natural
+        spacing; each tile carries its own colour, which lets an icon lead the text.
+        """
+        segments: list[tuple[tuple, Image.Image]] = []
+        if icon:
+            segments.append(self._icon_mono(icon))
+        segments.append((fg, self._text_strip(text)))
+        tiles = []
+        for color, img in segments:
+            for x in range(0, img.width, GLYPH_W):
+                tiles.append((self._c(color), self._c(bgc), _tile_bytes(img, x)))
+        tiles = tiles[:MAX_GLYPHS]
+        record = encode_text_record(tiles, effect=1, speed=self.native_speed)
+        width = len(tiles) * GLYPH_W
+        return Frame("text", record, (width + self.w) / NATIVE_PX_PER_S, self._native_preview(segments, bgc))
+
+    def _text_strip(self, text: str) -> Image.Image:
+        f = self.glyph_font
+        top = f.getbbox("H")[1]
+        bottom = f.getbbox("Hgjpqy")[3]
+        y = -top + max(0, (GLYPH_H - (bottom - top)) // 2)
+        width = int(f.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
+        width = -(-width // GLYPH_W) * GLYPH_W
+        img = Image.new("1", (width, GLYPH_H), 0)
+        draw = ImageDraw.Draw(img)
+        draw.fontmode = "1"
+        draw.text((1, y), text, font=f, fill=1)
+        return img
+
+    @staticmethod
+    def _icon_mono(name: str) -> tuple[tuple, Image.Image]:
+        """One-colour, 10-pixel-high version of an icon, on two tiles (16 px)."""
+        rows = ICONS[name]
+        lit = [ch for row in rows for ch in row if ch not in ".K"]
+        main = PALETTE[max(set(lit), key=lit.count)]
+        src = Image.new("1", (ICON_SIZE, ICON_SIZE), 0)
+        for j, row in enumerate(rows):
+            for i, ch in enumerate(row):
+                if ch not in ".K":
+                    src.putpixel((i, j), 1)
+        src = src.crop(src.getbbox())
+        if src.height > GLYPH_H:
+            src = src.resize((max(1, src.width * GLYPH_H // src.height), GLYPH_H), Image.NEAREST)
+        out = Image.new("1", (16, GLYPH_H), 0)
+        out.paste(src, ((14 - src.width) // 2, (GLYPH_H - src.height) // 2))
+        return main, out
+
+    def _native_preview(self, segments: list[tuple[tuple, Image.Image]], bgc: tuple) -> bytes:
+        """What the panel should show, as a GIF for the web page (glyphs drawn rows 3-12)."""
+        width = sum(img.width for _, img in segments)
+        strip = Image.new("RGB", (width, self.h), bgc)
+        x = 0
+        for color, img in segments:
+            strip.paste(Image.new("RGB", img.size, color), (x, 3), img)
+            x += img.width
+        frames = []
+        for offset in range(0, width, 2):
+            frame = Image.new("RGB", (self.w, self.h), bgc)
+            frame.paste(strip, (-offset, 0))
+            frame.paste(strip, (width - offset, 0))
+            frames.append(frame)
+        return self._gif_raw(frames, int(2000 / NATIVE_PX_PER_S), strip)
+
+    def blank(self) -> Frame:
+        img, _ = self._canvas((0, 0, 0))
+        return Frame("png", self._png(img))
 
     def clock(self, now: datetime | None = None) -> Frame:
         now = now or datetime.now()
