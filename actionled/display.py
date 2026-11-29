@@ -112,8 +112,10 @@ class Display:
             log.info("screen is off: %s dropped", label)
             return
         seconds = seconds or self.settings.notify_seconds
-        if frame.kind in ("gif", "text"):
-            seconds = max(seconds, 2 * frame.seconds)  # let a scrolling text come round twice
+        if frame.kind == "gif":
+            seconds = max(seconds, 2 * frame.seconds)  # let a scrolling GIF come round twice
+        elif frame.kind == "text":
+            seconds = max(seconds, 1.2 * frame.seconds)  # at least one full pass of the panel's scroll
         self.notices.append(Notice(label, frame, seconds))
         self._wake.set()
 
