@@ -15,7 +15,7 @@ as a small Docker container (made for Unraid) and shows, in turn:
 Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the panel as a PNG, or as
 an animated GIF that the panel plays itself when the text is too long to fit.
 
-![web page](docs/screenshot.png)
+![web page](docs/screenshot.jpg)
 
 ## Requirements
 
