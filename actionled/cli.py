@@ -13,13 +13,13 @@ from pathlib import Path
 
 HELP = """\
 Usage:
-  actionled serve [-v]                                       lancer le service
-  actionled "texte" [-c couleur] [-i icone] [-s secondes]    afficher un message maintenant
-  actionled image FICHIER [-s secondes]                      afficher une image ou un GIF
-  actionled pause [minutes] | resume                         liberer / reprendre le Bluetooth
-  actionled status                                           etat du service
+  actionled serve [-v]                                     run the service
+  actionled "text" [-c colour] [-i icon] [-s seconds]      show a message now
+  actionled image FILE [-s seconds]                        show an image or a GIF
+  actionled pause [minutes] | resume                       release / take back the Bluetooth link
+  actionled status                                         service status
 
-Adresse du service : variable ACTIONLED_URL (defaut http://127.0.0.1:8770).
+Service address: ACTIONLED_URL (default http://127.0.0.1:8770).
 """
 
 
@@ -36,9 +36,9 @@ def _call(method: str, path: str, payload=None, raw: bytes | None = None, ctype:
             body = resp.read()
             return json.loads(body) if body else {}
     except urllib.error.HTTPError as error:
-        sys.exit(f"erreur {error.code}: {error.read().decode(errors='replace')}")
+        sys.exit(f"error {error.code}: {error.read().decode(errors='replace')}")
     except urllib.error.URLError as error:
-        sys.exit(f"service injoignable ({base}): {error.reason}")
+        sys.exit(f"service unreachable ({base}): {error.reason}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -57,18 +57,18 @@ def main(argv: list[str] | None = None) -> None:
         a = p.parse_args(rest)
         ctype = mimetypes.guess_type(a.file)[0] or "image/png"
         r = _call("POST", f"/api/image?seconds={a.seconds}", raw=Path(a.file).read_bytes(), ctype=ctype)
-        print(f"envoye ({r['kind']}, {r['bytes']} octets)")
+        print(f"sent ({r['kind']}, {r['bytes']} bytes)")
     elif cmd == "pause":
         minutes = float(rest[0]) if rest else 10
         _call("POST", "/api/pause", {"minutes": minutes})
-        print(f"Bluetooth libere pour {minutes:g} min")
+        print(f"Bluetooth released for {minutes:g} min")
     elif cmd == "resume":
         _call("POST", "/api/resume", {})
         print("ok")
     elif cmd == "status":
         print(json.dumps(_call("GET", "/api/status"), ensure_ascii=False, indent=2))
     else:
-        p = argparse.ArgumentParser(prog="actionled", usage='actionled "texte" [-c couleur] [-i icone] [-s secondes]')
+        p = argparse.ArgumentParser(prog="actionled", usage='actionled "text" [-c colour] [-i icon] [-s seconds]')
         p.add_argument("text", nargs="+")
         p.add_argument("-c", "--color", default="ffffff")
         p.add_argument("-i", "--icon")
@@ -76,4 +76,4 @@ def main(argv: list[str] | None = None) -> None:
         a = p.parse_args(argv)
         r = _call("POST", "/api/notify", {"text": " ".join(a.text), "color": a.color, "icon": a.icon,
                                           "seconds": a.seconds})
-        print(f"envoye ({'defilant' if r['kind'] == 'gif' else 'fixe'}, {r['bytes']} octets)")
+        print(f"sent ({'scrolling' if r['kind'] == 'gif' else 'still'}, {r['bytes']} bytes)")

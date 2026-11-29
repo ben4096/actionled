@@ -77,7 +77,7 @@ class Display:
         frame = self.renderer.text(text, data.get("color") or "ffffff", data.get("icon") or None,
                                    data.get("bg") or "000000")
         seconds = data.get("seconds")
-        self.notify(frame, f"message : {text[:40]}", float(seconds) if seconds else None)
+        self.notify(frame, f"message: {text[:40]}", float(seconds) if seconds else None)
         return frame
 
     def on_ha_notify(self, data: dict) -> None:
@@ -120,7 +120,7 @@ class Display:
 
     @staticmethod
     def page_label(page: dict) -> str:
-        names = {"clock": "horloge", "date": "date", "weather": "météo"}
+        names = {"clock": "clock", "date": "date", "weather": "weather"}
         return page.get("name") or names.get(page["type"], page["id"])
 
     # ---- loop --------------------------------------------------------------
@@ -171,7 +171,7 @@ class Display:
                 if self.panel.connected:
                     await self.panel.close()
                     self._last_sent = None
-                    self.current = "pause (Bluetooth libéré)"
+                    self.current = "paused (Bluetooth released)"
                     log.info("paused for %.0f min: the phone app can connect now", remaining / 60)
                 await self._sleep(remaining)
                 continue

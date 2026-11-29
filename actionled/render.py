@@ -13,7 +13,7 @@ from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps, ImageSequence
 from .icons import ICON_SIZE, ICONS, draw_icon
 from .settings import Settings
 
-JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 TEXT_FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -155,7 +155,7 @@ class Renderer:
 
     def date(self, now: datetime | None = None) -> Frame:
         now = now or datetime.now()
-        return self.text(f"{JOURS[now.weekday()]} {now.day:02d}/{now.month:02d}", self.date_color)
+        return self.text(f"{DAYS[now.weekday()]} {now.day:02d}/{now.month:02d}", self.date_color)
 
     def image(self, data: bytes) -> Frame:
         """Fit any image (PNG, JPG, animated GIF...) to the panel."""

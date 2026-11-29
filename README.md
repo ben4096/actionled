@@ -13,8 +13,7 @@ as a small Docker container (made for Unraid) and shows, in turn:
   through the HTTP API.
 
 Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the panel as a PNG, or as
-an animated GIF that the panel plays itself when the text is too long to fit. The web interface is in
-French.
+an animated GIF that the panel plays itself when the text is too long to fit.
 
 ![web page](docs/screenshot.png)
 
@@ -55,7 +54,7 @@ address banned.
 - event: actionled_notify
   event_data:
     text: "Washing machine done!"
-    icon: cloche        # optional
+    icon: bell          # optional
     color: "00ff80"     # optional
     seconds: 20         # optional
 ```
@@ -70,7 +69,7 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 |---|---|---|
 | GET | `/api/status` | |
 | GET | `/api/preview` | what the panel shows now (PNG or GIF) |
-| POST | `/api/notify` | `{"text": "...", "color": "00ff80", "icon": "cloche", "seconds": 15}` |
+| POST | `/api/notify` | `{"text": "...", "color": "00ff80", "icon": "bell", "seconds": 15}` |
 | POST | `/api/image?seconds=30` | an image file, `Content-Type: image/*` |
 | GET, POST | `/api/pages` | page list / new page |
 | PUT, DELETE | `/api/pages/{id}` | |
@@ -81,8 +80,8 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
-Icons: `alerte`, `brouillard`, `cloche`, `coeur`, `eclaircie`, `info`, `neige`, `nuage`, `ok`,
-`orage`, `pluie`, `soleil`.
+Icons: `alert`, `bell`, `check`, `cloud`, `fog`, `heart`, `info`, `partly_cloudy`, `rain`, `snow`,
+`storm`, `sun`.
 
 ## The protocol
 

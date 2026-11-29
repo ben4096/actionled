@@ -26,7 +26,7 @@ _CLOUD_TOP = [
 ]
 
 ICONS: dict[str, list[str]] = {
-    "soleil": [
+    "sun": [
         "............",
         "......Y.....",
         "..Y...Y...Y.",
@@ -40,7 +40,7 @@ ICONS: dict[str, list[str]] = {
         "..Y...Y...Y.",
         "......Y.....",
     ],
-    "nuage": [
+    "cloud": [
         "............",
         "............",
         "............",
@@ -54,7 +54,7 @@ ICONS: dict[str, list[str]] = {
         "............",
         "............",
     ],
-    "eclaircie": [
+    "partly_cloudy": [
         "..Y...Y.....",
         "...YYY......",
         ".YYYYYY.....",
@@ -68,7 +68,7 @@ ICONS: dict[str, list[str]] = {
         "............",
         "............",
     ],
-    "pluie": _CLOUD_TOP + [
+    "rain": _CLOUD_TOP + [
         "............",
         "..B...B...B.",
         ".B...B...B..",
@@ -76,7 +76,7 @@ ICONS: dict[str, list[str]] = {
         "...B...B....",
         "..B...B.....",
     ],
-    "neige": _CLOUD_TOP + [
+    "snow": _CLOUD_TOP + [
         "............",
         "..C...C...C.",
         "............",
@@ -84,7 +84,7 @@ ICONS: dict[str, list[str]] = {
         "............",
         "..C...C...C.",
     ],
-    "orage": [row.replace("W", "G") for row in _CLOUD_TOP] + [
+    "storm": [row.replace("W", "G") for row in _CLOUD_TOP] + [
         "......YY....",
         ".....YY.....",
         "....YYYY....",
@@ -92,7 +92,7 @@ ICONS: dict[str, list[str]] = {
         ".....YY.....",
         "....Y.......",
     ],
-    "brouillard": [
+    "fog": [
         "............",
         "............",
         "WWWWWWWWWW..",
@@ -106,7 +106,7 @@ ICONS: dict[str, list[str]] = {
         "WWWWWWWWWW..",
         "............",
     ],
-    "cloche": [
+    "bell": [
         ".....YY.....",
         "....YYYY....",
         "...YYYYYY...",
@@ -134,7 +134,7 @@ ICONS: dict[str, list[str]] = {
         "..BBBBBBBB..",
         "....BBBB....",
     ],
-    "alerte": [
+    "alert": [
         ".....OO.....",
         ".....OO.....",
         "....OOOO....",
@@ -148,7 +148,7 @@ ICONS: dict[str, list[str]] = {
         "OOOOOOOOOOOO",
         "OOOOOOOOOOOO",
     ],
-    "ok": [
+    "check": [
         "............",
         "............",
         "..........gg",
@@ -162,7 +162,7 @@ ICONS: dict[str, list[str]] = {
         "............",
         "............",
     ],
-    "coeur": [
+    "heart": [
         "............",
         ".RRR....RRR.",
         "RRRRR..RRRRR",
@@ -191,15 +191,15 @@ def draw_icon(img: Image.Image, name: str, x: int = 1, y: int = 2) -> None:
 def weather_icon(code: int) -> str:
     """Map a WMO weather code (Open-Meteo) to an icon name."""
     if code == 0:
-        return "soleil"
+        return "sun"
     if code in (1, 2):
-        return "eclaircie"
+        return "partly_cloudy"
     if code in (45, 48):
-        return "brouillard"
+        return "fog"
     if code in (71, 73, 75, 77, 85, 86):
-        return "neige"
+        return "snow"
     if code >= 95:
-        return "orage"
+        return "storm"
     if code >= 51:
-        return "pluie"
-    return "nuage"
+        return "rain"
+    return "cloud"

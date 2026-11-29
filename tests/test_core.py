@@ -32,14 +32,14 @@ def test_gif_frame_is_windowed():
 
 def test_short_text_is_a_still_image():
     r = Renderer(Settings())
-    frame = r.text("12°C", "ffffff", "soleil")
+    frame = r.text("12°C", "ffffff", "sun")
     assert frame.kind == "png"
     assert Image.open(BytesIO(frame.data)).size == (64, 16)
 
 
 def test_long_text_scrolls():
     r = Renderer(Settings())
-    frame = r.text("Le lave-linge a terminé son cycle", "00ff80", "cloche")
+    frame = r.text("The washing machine has finished", "00ff80", "bell")
     img = Image.open(BytesIO(frame.data))
     assert frame.kind == "gif" and img.is_animated and img.size == (64, 16)
     assert frame.seconds > 1
@@ -48,15 +48,15 @@ def test_long_text_scrolls():
 def test_clock_and_date():
     r = Renderer(Settings())
     assert r.clock(datetime(2026, 11, 29, 21, 45)).kind == "png"
-    assert r.date(datetime(2026, 11, 29)).kind == "png"  # "Dim 29/11" fits
+    assert r.date(datetime(2026, 11, 29)).kind == "png"  # "Sun 29/11" fits
 
 
 def test_bad_icon_and_color():
     r = Renderer(Settings())
     with pytest.raises(ValueError):
-        r.text("x", "ffffff", "licorne")
+        r.text("x", "ffffff", "unicorn")
     with pytest.raises(ValueError):
-        parse_color("pas-une-couleur")
+        parse_color("not-a-colour")
     assert parse_color("00ff80") == (0, 255, 128)
     assert parse_color("red") == (255, 0, 0)
 
