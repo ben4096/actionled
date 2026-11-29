@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>actionled</Name>
+  <Repository>ghcr.io/ben4096/actionled:latest</Repository>
+  <Registry>https://github.com/ben4096/actionled</Registry>
+  <Network>host</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/ben4096/actionled/issues</Support>
+  <Project>https://github.com/ben4096/actionled</Project>
+  <ReadMe>https://github.com/ben4096/actionled#readme</ReadMe>
+  <Overview>
+    Turns a BK Light / iPixel-family Bluetooth LED panel (LED_BLE_*) into a home information
+    display: clock, date, weather, Home Assistant sensor pages and alerts, and messages sent
+    from a web page or an HTTP API.
+
+    Needs a Bluetooth LE adapter on the host that no VM holds. Runs with host networking
+    because Linux Bluetooth sockets only exist in the host network namespace.
+  </Overview>
+  <Category>HomeAutomation: Tools:</Category>
+  <WebUI>http://[IP]:8770/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams>--cap-add=NET_ADMIN --cap-add=NET_RAW</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Requires>A Bluetooth LE adapter on the host (not passed through to a VM).</Requires>
+  <Config Name="Data" Target="/config" Default="/mnt/user/appdata/actionled" Mode="rw" Description="Settings, pages and logs." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/actionled</Config>
+  <Config Name="Web port" Target="ACTIONLED_PORT" Default="8770" Mode="{3}" Description="Port of the web page and API (host networking: no port mapping)." Type="Variable" Display="always" Required="true" Mask="false">8770</Config>
+  <Config Name="TZ" Target="TZ" Default="Europe/Paris" Mode="{3}" Description="Time zone for the clock." Type="Variable" Display="always" Required="false" Mask="false">Europe/Paris</Config>
+  <Config Name="Home Assistant URL" Target="HA_URL" Default="http://homeassistant.local:8123" Mode="{3}" Description="Base URL of Home Assistant. Leave empty to disable the link." Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Home Assistant token" Target="HA_TOKEN" Default="" Mode="{3}" Description="A long-lived access token made for actionLED (HA profile, Security tab)." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Panel address" Target="PANEL_ADDRESS" Default="" Mode="{3}" Description="Bluetooth address of the panel. Empty: the first LED_BLE_* device found." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="{3}" Description="Owner of files in the data folder." Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="{3}" Description="Group of files in the data folder." Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

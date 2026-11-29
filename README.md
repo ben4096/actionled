@@ -1,0 +1,116 @@
+# actionLED
+
+Turn a cheap Bluetooth LED panel into a home information display.
+
+actionLED drives **BK Light ACT1025** panels (64×16 pixels, advertised as `LED_BLE_xxxxxxxx`,
+sold with the "LED" phone app) and should work with other panels of the same iPixel family. It runs
+as a small Docker container (made for Unraid) and shows, in turn:
+
+- a clock, the date and the weather (Open-Meteo, no API key);
+- your own text pages;
+- **Home Assistant** pages: any Jinja template, updated live (`{{ states('sensor.living_room_temperature') }}°C`);
+- **alerts** that cut in: from Home Assistant automations, from the web page, or from any script
+  through the HTTP API.
+
+Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the panel as a PNG, or as
+an animated GIF that the panel plays itself when the text is too long to fit. The web interface is in
+French.
+
+![web page](docs/screenshot.png)
+
+## Requirements
+
+- A Bluetooth LE adapter on the Docker host. On Unraid it must not be passed through to a VM.
+  The stock Unraid kernel has the drivers and Realtek firmware (RTL8761B dongles work).
+- Host networking: Linux Bluetooth sockets only exist in the host network namespace. The container
+  runs its own BlueZ and D-Bus, so the host needs nothing else.
+
+## Install on Unraid
+
+1. Copy [`unraid/my-actionled.xml`](unraid/my-actionled.xml) to
+   `/boot/config/plugins/dockerMan/templates-user/` on the server.
+2. Docker tab → Add container → pick the `actionled` template, fill in Home Assistant if you want it,
+   and apply.
+3. Open `http://<server>:8770/`.
+
+Or with plain Docker:
+
+```sh
+docker run -d --name actionled --network host --cap-add NET_ADMIN --cap-add NET_RAW \
+  -v /mnt/user/appdata/actionled:/config -e TZ=Europe/Paris \
+  -e HA_URL=http://homeassistant.local:8123 -e HA_TOKEN=... \
+  ghcr.io/ben4096/actionled:latest
+```
+
+## Home Assistant
+
+Create a long-lived access token for actionLED (HA → your profile → Security) and set `HA_URL` and
+`HA_TOKEN` on the container. They are deliberately not editable from the web page, which has no login.
+If HA refuses the token, actionLED stops trying until the container restarts, so it never gets its
+address banned.
+
+**Alerts**: fire the event `actionled_notify` from any automation or script:
+
+```yaml
+- event: actionled_notify
+  event_data:
+    text: "Washing machine done!"
+    icon: cloche        # optional
+    color: "00ff80"     # optional
+    seconds: 20         # optional
+```
+
+**Sensor pages**: add a "Home Assistant" page in the web interface with a template. If the template
+renders nothing, the page is skipped, which makes conditional pages easy:
+`{% if is_state('binary_sensor.front_door', 'on') %}Door open{% endif %}`.
+
+## HTTP API
+
+| Method | Path | Body |
+|---|---|---|
+| GET | `/api/status` | |
+| GET | `/api/preview` | what the panel shows now (PNG or GIF) |
+| POST | `/api/notify` | `{"text": "...", "color": "00ff80", "icon": "cloche", "seconds": 15}` |
+| POST | `/api/image?seconds=30` | an image file, `Content-Type: image/*` |
+| GET, POST | `/api/pages` | page list / new page |
+| PUT, DELETE | `/api/pages/{id}` | |
+| POST | `/api/pages/order` | `{"ids": [...]}` |
+| GET, PUT | `/api/settings` | |
+| POST | `/api/pause`, `/api/resume` | `{"minutes": 10}`: free the Bluetooth link for the phone app |
+
+POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
+the server never answers: other web sites cannot drive the panel.
+
+Icons: `alerte`, `brouillard`, `cloche`, `coeur`, `eclaircie`, `info`, `neige`, `nuage`, `ok`,
+`orage`, `pluie`, `soleil`.
+
+## The protocol
+
+Reverse-engineered, checked on a real ACT1025:
+
+- GATT service `00fa`: write to `fa02`, replies are notifications on `fa03`.
+- Opening: `08 00 01 80 HH MM SS 00` (sets the clock; the reply's byte 4 is the device type,
+  `0x83` = 64×16), then `04 00 05 80`.
+- File frame: `len(2, LE) kind 00 option size(4, LE) crc32(4, LE) tail data`, in 12 KB windows
+  (option `00` for the first, `02` after).
+  PNG: kind `02`, tail `00 65`, final ack `05 00 02 00 03`.
+  GIF: kind `03`, tail `02 65`, final ack `05 00 03 00 03`.
+- The panel acknowledges some frames it does not display (iPixel-style text frames), so only an ack
+  *and* a look at the panel prove a command works.
+- Writes without response are about 4× faster than acknowledged writes, and the CRC plus the final ack
+  still catch a corrupted upload.
+
+Credits: [Bk-Light-AppBypass](https://github.com/Pupariaa/Bk-Light-AppBypass) and
+[pypixelcolor](https://github.com/lucagoc/pypixelcolor), whose work made this one quick.
+
+## Development
+
+```sh
+pip install -r requirements-dev.txt
+python -m pytest tests/
+python -m actionled serve        # data in ~/.actionled, web page on :8770
+```
+
+## Licence
+
+MIT

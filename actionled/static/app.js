@@ -1,0 +1,281 @@
+"use strict";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(path, opts);
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+  return data;
+}
+
+const hex = (c) => (c || "").replace(/^#/, "");
+const toColorInput = (c) => "#" + (hex(c) || "ffffff").padStart(6, "0").slice(0, 6);
+const TYPE_NAMES = { clock: "Horloge", date: "Date", weather: "Météo", text: "Texte", ha: "Home Assistant" };
+const HA_STATES = {
+  connected: ["Home Assistant connecté", "ok"],
+  connecting: ["Home Assistant : connexion…", "warn"],
+  disconnected: ["Home Assistant déconnecté", "bad"],
+  "token refused": ["Home Assistant : jeton refusé", "bad"],
+  "not configured": ["Home Assistant non configuré", ""],
+};
+
+let icons = [];
+let pages = [];
+let lastShowing = null;
+let previewStamp = 0;
+
+// ---- live status -----------------------------------------------------------
+
+function setChip(el, text, cls) {
+  el.textContent = text;
+  el.className = "chip " + (cls || "");
+}
+
+function refreshPreview(force) {
+  const now = Date.now();
+  if (!force && now - previewStamp < 15000) return;
+  previewStamp = now;
+  $("#live").src = "/api/preview?t=" + now;
+}
+
+async function pollStatus() {
+  try {
+    const s = await api("GET", "/api/status");
+    const p = s.panel;
+    if (s.paused_minutes > 0) setChip($("#chip-panel"), `Bluetooth libéré (${s.paused_minutes} min)`, "warn");
+    else setChip($("#chip-panel"), p.connected ? "Panneau connecté" : "Panneau déconnecté", p.connected ? "ok" : "bad");
+    const [label, cls] = HA_STATES[s.ha.state] || [s.ha.state, ""];
+    setChip($("#chip-ha"), label, cls);
+    $("#showing").textContent = s.showing ? `Affiché : ${s.showing}` : "Rien d'affiché pour l'instant";
+    const err = $("#panel-error");
+    err.hidden = !s.last_error;
+    err.textContent = s.last_error || "";
+    $("#btn-pause").hidden = s.paused_minutes > 0;
+    $("#btn-resume").hidden = !(s.paused_minutes > 0);
+    let haText = s.ha.configured ? `${label}${s.ha.version ? " (" + s.ha.version + ")" : ""} — ${s.ha.url}` : label;
+    if (s.ha.error) haText += ` — ${s.ha.error}`;
+    $("#ha-status").textContent = haText;
+    $("#ha-yaml").textContent =
+`- event: ${s.ha.event}
+  event_data:
+    text: "Lave-linge terminé !"
+    icon: cloche        # facultatif : ${icons.join(", ")}
+    color: "00ff80"     # facultatif
+    seconds: 20         # facultatif`;
+    window.haValues = s.ha_values || {};
+    window.haErrors = s.ha_errors || {};
+    if (s.showing !== lastShowing) {
+      lastShowing = s.showing;
+      refreshPreview(true);
+    } else {
+      refreshPreview(false);
+    }
+  } catch (e) {
+    setChip($("#chip-panel"), "Service injoignable", "bad");
+  }
+}
+
+// ---- icons -----------------------------------------------------------------
+
+function fillIconSelects() {
+  for (const sel of $$(".icon-select")) {
+    sel.innerHTML = '<option value="">aucune</option>' + icons.map((i) => `<option>${i}</option>`).join("");
+  }
+}
+
+function previewUrl(text, color, icon) {
+  const q = new URLSearchParams({ text: text || " ", color: hex(color), icon: icon || "" });
+  return "/api/render?" + q.toString();
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+// ---- notify ----------------------------------------------------------------
+
+const notifyForm = $("#notify-form");
+const updateNotifyPreview = debounce(() => {
+  const f = notifyForm.elements;
+  $("#notify-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value);
+}, 250);
+notifyForm.addEventListener("input", updateNotifyPreview);
+notifyForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const f = notifyForm.elements;
+  const body = { text: f.text.value, color: hex(f.color.value), icon: f.icon.value || null };
+  if (f.seconds.value) body.seconds = Number(f.seconds.value);
+  try {
+    const r = await api("POST", "/api/notify", body);
+    $("#notify-result").textContent = r.kind === "gif" ? "Envoyé (texte défilant, quelques secondes de transfert)" : "Envoyé";
+    setTimeout(() => refreshPreview(true), 3000);
+  } catch (e) {
+    $("#notify-result").textContent = "Erreur : " + e.message;
+  }
+});
+
+// ---- pages -----------------------------------------------------------------
+
+function pageSummary(p) {
+  if (p.type === "text") return p.text;
+  if (p.type === "ha") {
+    const v = (window.haValues || {})[p.id];
+    const err = (window.haErrors || {})[p.id];
+    return err ? "erreur : " + err : v ? "→ " + v : "(vide : page sautée) " + p.template;
+  }
+  return "";
+}
+
+function renderPages() {
+  const ul = $("#pages");
+  ul.innerHTML = "";
+  pages.forEach((p, i) => {
+    const li = document.createElement("li");
+    li.className = p.enabled ? "" : "off";
+    const title = p.name || TYPE_NAMES[p.type];
+    li.innerHTML = `
+      <input type="checkbox" ${p.enabled ? "checked" : ""} title="Activer">
+      <span class="badge">${TYPE_NAMES[p.type]}</span>
+      <span class="label"><b></b><small></small></span>
+      <button class="ghost icon" data-move="-1" ${i === 0 ? "disabled" : ""} title="Monter">↑</button>
+      <button class="ghost icon" data-move="1" ${i === pages.length - 1 ? "disabled" : ""} title="Descendre">↓</button>
+      ${["text", "ha"].includes(p.type) ? '<button class="ghost icon" data-edit title="Modifier">✎</button>' : ""}
+      <button class="ghost icon" data-del title="Supprimer">✕</button>`;
+    $("b", li).textContent = title;
+    $("small", li).textContent = pageSummary(p);
+    $("input", li).addEventListener("change", async (ev) => {
+      await api("PUT", `/api/pages/${p.id}`, { enabled: ev.target.checked });
+      await loadPages();
+    });
+    li.querySelectorAll("[data-move]").forEach((b) => b.addEventListener("click", async () => {
+      const ids = pages.map((x) => x.id);
+      const j = i + Number(b.dataset.move);
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+      await api("POST", "/api/pages/order", { ids });
+      await loadPages();
+    }));
+    const edit = $("[data-edit]", li);
+    if (edit) edit.addEventListener("click", () => openPageDialog(p));
+    $("[data-del]", li).addEventListener("click", async () => {
+      if (!confirm(`Supprimer la page « ${title} » ?`)) return;
+      await api("DELETE", `/api/pages/${p.id}`);
+      await loadPages();
+    });
+    ul.appendChild(li);
+  });
+}
+
+async function loadPages() {
+  pages = await api("GET", "/api/pages");
+  renderPages();
+}
+
+const dialog = $("#page-dialog");
+const pageForm = $("#page-form");
+
+function openPageDialog(page) {
+  const f = pageForm.elements;
+  pageForm.reset();
+  f.id.value = page.id || "";
+  f.type.value = page.type;
+  f.name.value = page.name || "";
+  f.text.value = page.text || "";
+  f.template.value = page.template || "";
+  f.color.value = toColorInput(page.color || "ffffff");
+  f.icon.value = page.icon || "";
+  $("#page-dialog-title").textContent = (page.id ? "Modifier : " : "Nouvelle page : ") + TYPE_NAMES[page.type];
+  $$("[data-for]", pageForm).forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(page.type); });
+  const v = (window.haValues || {})[page.id];
+  $("#page-ha-value").textContent = page.id && page.type === "ha" ? `Valeur actuelle : ${v || "(vide)"}` : "";
+  $("#page-error").hidden = true;
+  updatePagePreview();
+  dialog.showModal();
+}
+
+const updatePagePreview = debounce(() => {
+  const f = pageForm.elements;
+  if (f.type.value === "text") $("#page-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value);
+}, 250);
+pageForm.addEventListener("input", updatePagePreview);
+
+pageForm.addEventListener("submit", async (ev) => {
+  if (ev.submitter && ev.submitter.value !== "save") return;
+  ev.preventDefault();
+  const f = pageForm.elements;
+  const body = { type: f.type.value, name: f.name.value, color: hex(f.color.value), icon: f.icon.value || null };
+  if (body.type === "text") body.text = f.text.value;
+  if (body.type === "ha") body.template = f.template.value;
+  try {
+    if (f.id.value) await api("PUT", `/api/pages/${f.id.value}`, body);
+    else await api("POST", "/api/pages", body);
+    dialog.close();
+    await loadPages();
+  } catch (e) {
+    $("#page-error").hidden = false;
+    $("#page-error").textContent = e.message;
+  }
+});
+
+$$("[data-add]").forEach((b) => b.addEventListener("click", async () => {
+  const type = b.dataset.add;
+  if (["text", "ha"].includes(type)) return openPageDialog({ type });
+  await api("POST", "/api/pages", { type });
+  await loadPages();
+}));
+
+// ---- settings --------------------------------------------------------------
+
+const settingsForm = $("#settings-form");
+
+async function loadSettings() {
+  const s = await api("GET", "/api/settings");
+  for (const el of settingsForm.elements) {
+    if (!el.name || !(el.name in s)) continue;
+    if (el.type === "checkbox") el.checked = !!s[el.name];
+    else if (el.type === "color") el.value = toColorInput(s[el.name]);
+    else el.value = s[el.name] ?? "";
+  }
+}
+
+settingsForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const body = {};
+  for (const el of settingsForm.elements) {
+    if (!el.name) continue;
+    if (el.type === "checkbox") body[el.name] = el.checked;
+    else if (el.type === "color") body[el.name] = hex(el.value);
+    else if (el.type === "number") body[el.name] = el.value === "" ? null : Number(el.value);
+    else body[el.name] = el.value;
+  }
+  try {
+    const r = await api("PUT", "/api/settings", body);
+    $("#settings-result").textContent = r.changed.length ? "Enregistré" : "Rien n'a changé";
+  } catch (e) {
+    $("#settings-result").textContent = "Erreur : " + e.message;
+  }
+});
+
+// ---- pause -----------------------------------------------------------------
+
+$("#btn-pause").addEventListener("click", async () => { await api("POST", "/api/pause", { minutes: 10 }); pollStatus(); });
+$("#btn-resume").addEventListener("click", async () => { await api("POST", "/api/resume", {}); pollStatus(); });
+
+// ---- start -----------------------------------------------------------------
+
+(async () => {
+  icons = await api("GET", "/api/icons");
+  fillIconSelects();
+  notifyForm.elements.icon.value = "cloche";
+  updateNotifyPreview();
+  await Promise.all([loadSettings(), loadPages(), pollStatus()]);
+  setInterval(pollStatus, 3000);
+  setInterval(() => { if (pages.some((p) => p.type === "ha")) renderPages(); }, 10000);
+})();
