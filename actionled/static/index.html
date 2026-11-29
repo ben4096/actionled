@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,92 +10,92 @@
 <header>
   <h1>action<span>LED</span></h1>
   <div class="chips">
-    <span class="chip" id="chip-panel">Panneau…</span>
+    <span class="chip" id="chip-panel">Panel…</span>
     <span class="chip" id="chip-ha">Home Assistant…</span>
   </div>
 </header>
 
 <main>
   <section class="card wide">
-    <h2>En direct</h2>
-    <div class="screen"><img id="live" alt="Ce qu'affiche le panneau"></div>
+    <h2>Live</h2>
+    <div class="screen"><img id="live" alt="What the panel shows"></div>
     <p class="muted" id="showing">…</p>
     <p class="error" id="panel-error" hidden></p>
     <div class="row">
-      <button id="btn-pause" class="ghost">Libérer le Bluetooth 10 min</button>
-      <button id="btn-resume" class="ghost" hidden>Reprendre</button>
-      <span class="muted small">Le panneau n'accepte qu'une connexion : la pause laisse l'appli du téléphone s'y connecter.</span>
+      <button id="btn-pause" class="ghost">Release Bluetooth for 10 min</button>
+      <button id="btn-resume" class="ghost" hidden>Resume</button>
+      <span class="muted small">The panel accepts a single connection: pausing lets the phone app connect to it.</span>
     </div>
   </section>
 
   <section class="card">
-    <h2>Envoyer un message</h2>
+    <h2>Send a message</h2>
     <form id="notify-form">
-      <label>Texte<input name="text" required maxlength="300" placeholder="Le dîner est prêt !"></label>
+      <label>Text<input name="text" required maxlength="300" placeholder="Dinner is ready!"></label>
       <div class="grid3">
-        <label>Couleur<input type="color" name="color" value="#00ff80"></label>
-        <label>Icône<select name="icon" class="icon-select"></select></label>
-        <label>Durée (s)<input type="number" name="seconds" min="3" max="600" placeholder="15"></label>
+        <label>Colour<input type="color" name="color" value="#00ff80"></label>
+        <label>Icon<select name="icon" class="icon-select"></select></label>
+        <label>Duration (s)<input type="number" name="seconds" min="3" max="600" placeholder="15"></label>
       </div>
-      <div class="screen small"><img id="notify-preview" alt="Aperçu"></div>
-      <button type="submit">Afficher maintenant</button>
+      <div class="screen small"><img id="notify-preview" alt="Preview"></div>
+      <button type="submit">Show now</button>
       <span class="muted small" id="notify-result"></span>
     </form>
   </section>
 
   <section class="card">
-    <h2>Pages du carrousel</h2>
+    <h2>Carousel pages</h2>
     <ul id="pages" class="pages"></ul>
     <div class="row wrap">
-      <span class="muted small">Ajouter :</span>
-      <button class="ghost" data-add="text">Texte</button>
+      <span class="muted small">Add:</span>
+      <button class="ghost" data-add="text">Text</button>
       <button class="ghost" data-add="ha">Home Assistant</button>
-      <button class="ghost" data-add="clock">Horloge</button>
+      <button class="ghost" data-add="clock">Clock</button>
       <button class="ghost" data-add="date">Date</button>
-      <button class="ghost" data-add="weather">Météo</button>
+      <button class="ghost" data-add="weather">Weather</button>
     </div>
   </section>
 
   <section class="card">
     <h2>Home Assistant</h2>
     <p id="ha-status" class="muted">…</p>
-    <p class="small">Pour afficher un message depuis une automatisation ou un script, ajoute cette action :</p>
+    <p class="small">To show a message from an automation or a script, add this action:</p>
     <pre id="ha-yaml"></pre>
-    <p class="small muted">Les pages « Home Assistant » affichent un modèle Jinja que HA met à jour en direct,
-      par exemple <code>{{ states('sensor.salon_temperature') }}°C</code>. Si le modèle ne renvoie rien, la page est sautée :
-      <code>{% if is_state('binary_sensor.porte', 'on') %}Porte ouverte{% endif %}</code>.</p>
-    <p class="small muted">L'adresse de HA et le jeton se règlent dans le conteneur (HA_URL, HA_TOKEN), pas ici.</p>
+    <p class="small muted">"Home Assistant" pages show a Jinja template that HA keeps up to date,
+      for example <code>{{ states('sensor.living_room_temperature') }}°C</code>. When the template renders nothing,
+      the page is skipped: <code>{% if is_state('binary_sensor.front_door', 'on') %}Door open{% endif %}</code>.</p>
+    <p class="small muted">Home Assistant's address and token are set on the container (HA_URL, HA_TOKEN), not here.</p>
   </section>
 
   <section class="card">
-    <h2>Réglages</h2>
+    <h2>Settings</h2>
     <form id="settings-form" class="settings">
       <fieldset>
-        <legend>Carrousel</legend>
-        <label>Durée d'une page (s)<input type="number" name="page_seconds" min="2" step="1"></label>
-        <label>Durée d'un message (s)<input type="number" name="notify_seconds" min="2" step="1"></label>
-        <label>Couleur de l'horloge<input type="color" name="clock_color"></label>
-        <label>Couleur de la date<input type="color" name="date_color"></label>
+        <legend>Carousel</legend>
+        <label>Seconds per page<input type="number" name="page_seconds" min="2" step="1"></label>
+        <label>Seconds per message<input type="number" name="notify_seconds" min="2" step="1"></label>
+        <label>Clock colour<input type="color" name="clock_color"></label>
+        <label>Date colour<input type="color" name="date_color"></label>
       </fieldset>
       <fieldset>
-        <legend>Défilement et police</legend>
-        <label>Pixels par image<input type="number" name="scroll_step" min="1" max="8"></label>
-        <label>Durée d'une image (ms)<input type="number" name="scroll_ms" min="20" max="500"></label>
-        <label>Taille du texte<input type="number" name="font_size" min="7" max="16"></label>
-        <label>Taille de l'horloge<input type="number" name="clock_size" min="8" max="20"></label>
+        <legend>Scrolling and font</legend>
+        <label>Pixels per frame<input type="number" name="scroll_step" min="1" max="8"></label>
+        <label>Frame duration (ms)<input type="number" name="scroll_ms" min="20" max="500"></label>
+        <label>Text size<input type="number" name="font_size" min="7" max="16"></label>
+        <label>Clock size<input type="number" name="clock_size" min="8" max="20"></label>
       </fieldset>
       <fieldset>
-        <legend>Météo (Open-Meteo)</legend>
+        <legend>Weather (Open-Meteo)</legend>
         <label>Latitude<input type="number" name="latitude" step="0.0001"></label>
         <label>Longitude<input type="number" name="longitude" step="0.0001"></label>
       </fieldset>
       <fieldset>
-        <legend>Panneau</legend>
-        <label>Adresse Bluetooth<input name="panel_address" placeholder="vide = premier LED_BLE_ trouvé"></label>
-        <label>Événement HA<input name="ha_event"></label>
-        <label class="check"><input type="checkbox" name="fast_write"> Écritures rapides (sans confirmation)</label>
+        <legend>Panel</legend>
+        <label>Bluetooth address<input name="panel_address" placeholder="empty = first LED_BLE_ found"></label>
+        <label>HA event<input name="ha_event"></label>
+        <label class="check"><input type="checkbox" name="fast_write"> Fast writes (no per-chunk confirmation)</label>
       </fieldset>
-      <button type="submit">Enregistrer</button>
+      <button type="submit">Save</button>
       <span class="muted small" id="settings-result"></span>
     </form>
   </section>
@@ -105,18 +105,18 @@
   <form id="page-form" method="dialog">
     <h3 id="page-dialog-title">Page</h3>
     <input type="hidden" name="id"><input type="hidden" name="type">
-    <label data-for="text ha">Nom<input name="name" placeholder="pour t'y retrouver"></label>
-    <label data-for="text">Texte<input name="text" maxlength="300"></label>
-    <label data-for="ha">Modèle Home Assistant<textarea name="template" rows="3" placeholder="{{ states('sensor.salon_temperature') }}°C"></textarea></label>
+    <label data-for="text ha">Name<input name="name" placeholder="to find it in the list"></label>
+    <label data-for="text">Text<input name="text" maxlength="300"></label>
+    <label data-for="ha">Home Assistant template<textarea name="template" rows="3" placeholder="{{ states('sensor.living_room_temperature') }}°C"></textarea></label>
     <p data-for="ha" class="small muted" id="page-ha-value"></p>
     <div class="grid3" data-for="text ha">
-      <label>Couleur<input type="color" name="color" value="#ffffff"></label>
-      <label>Icône<select name="icon" class="icon-select"></select></label>
+      <label>Colour<input type="color" name="color" value="#ffffff"></label>
+      <label>Icon<select name="icon" class="icon-select"></select></label>
     </div>
-    <div class="screen small" data-for="text"><img id="page-preview" alt="Aperçu"></div>
+    <div class="screen small" data-for="text"><img id="page-preview" alt="Preview"></div>
     <div class="row">
-      <button value="save" id="page-save">Enregistrer</button>
-      <button value="cancel" class="ghost" formnovalidate>Annuler</button>
+      <button value="save" id="page-save">Save</button>
+      <button value="cancel" class="ghost" formnovalidate>Cancel</button>
     </div>
     <p class="error" id="page-error" hidden></p>
   </form>

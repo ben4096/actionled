@@ -17,13 +17,13 @@ async function api(method, path, body) {
 
 const hex = (c) => (c || "").replace(/^#/, "");
 const toColorInput = (c) => "#" + (hex(c) || "ffffff").padStart(6, "0").slice(0, 6);
-const TYPE_NAMES = { clock: "Horloge", date: "Date", weather: "Météo", text: "Texte", ha: "Home Assistant" };
+const TYPE_NAMES = { clock: "Clock", date: "Date", weather: "Weather", text: "Text", ha: "Home Assistant" };
 const HA_STATES = {
-  connected: ["Home Assistant connecté", "ok"],
-  connecting: ["Home Assistant : connexion…", "warn"],
-  disconnected: ["Home Assistant déconnecté", "bad"],
-  "token refused": ["Home Assistant : jeton refusé", "bad"],
-  "not configured": ["Home Assistant non configuré", ""],
+  connected: ["Home Assistant connected", "ok"],
+  connecting: ["Home Assistant: connecting…", "warn"],
+  disconnected: ["Home Assistant disconnected", "bad"],
+  "token refused": ["Home Assistant: token refused", "bad"],
+  "not configured": ["Home Assistant not configured", ""],
 };
 
 let icons = [];
@@ -49,11 +49,11 @@ async function pollStatus() {
   try {
     const s = await api("GET", "/api/status");
     const p = s.panel;
-    if (s.paused_minutes > 0) setChip($("#chip-panel"), `Bluetooth libéré (${s.paused_minutes} min)`, "warn");
-    else setChip($("#chip-panel"), p.connected ? "Panneau connecté" : "Panneau déconnecté", p.connected ? "ok" : "bad");
+    if (s.paused_minutes > 0) setChip($("#chip-panel"), `Bluetooth released (${s.paused_minutes} min)`, "warn");
+    else setChip($("#chip-panel"), p.connected ? "Panel connected" : "Panel disconnected", p.connected ? "ok" : "bad");
     const [label, cls] = HA_STATES[s.ha.state] || [s.ha.state, ""];
     setChip($("#chip-ha"), label, cls);
-    $("#showing").textContent = s.showing ? `Affiché : ${s.showing}` : "Rien d'affiché pour l'instant";
+    $("#showing").textContent = s.showing ? `Showing: ${s.showing}` : "Nothing shown yet";
     const err = $("#panel-error");
     err.hidden = !s.last_error;
     err.textContent = s.last_error || "";
@@ -65,10 +65,10 @@ async function pollStatus() {
     $("#ha-yaml").textContent =
 `- event: ${s.ha.event}
   event_data:
-    text: "Lave-linge terminé !"
-    icon: cloche        # facultatif : ${icons.join(", ")}
-    color: "00ff80"     # facultatif
-    seconds: 20         # facultatif`;
+    text: "Washing machine done!"
+    icon: bell          # optional: ${icons.join(", ")}
+    color: "00ff80"     # optional
+    seconds: 20         # optional`;
     window.haValues = s.ha_values || {};
     window.haErrors = s.ha_errors || {};
     if (s.showing !== lastShowing) {
@@ -78,7 +78,7 @@ async function pollStatus() {
       refreshPreview(false);
     }
   } catch (e) {
-    setChip($("#chip-panel"), "Service injoignable", "bad");
+    setChip($("#chip-panel"), "Service unreachable", "bad");
   }
 }
 
@@ -86,7 +86,7 @@ async function pollStatus() {
 
 function fillIconSelects() {
   for (const sel of $$(".icon-select")) {
-    sel.innerHTML = '<option value="">aucune</option>' + icons.map((i) => `<option>${i}</option>`).join("");
+    sel.innerHTML = '<option value="">none</option>' + icons.map((i) => `<option>${i}</option>`).join("");
   }
 }
 
@@ -115,10 +115,10 @@ notifyForm.addEventListener("submit", async (ev) => {
   if (f.seconds.value) body.seconds = Number(f.seconds.value);
   try {
     const r = await api("POST", "/api/notify", body);
-    $("#notify-result").textContent = r.kind === "gif" ? "Envoyé (texte défilant, quelques secondes de transfert)" : "Envoyé";
+    $("#notify-result").textContent = r.kind === "gif" ? "Sent (scrolling text, a few seconds to upload)" : "Sent";
     setTimeout(() => refreshPreview(true), 3000);
   } catch (e) {
-    $("#notify-result").textContent = "Erreur : " + e.message;
+    $("#notify-result").textContent = "Error: " + e.message;
   }
 });
 
@@ -129,7 +129,7 @@ function pageSummary(p) {
   if (p.type === "ha") {
     const v = (window.haValues || {})[p.id];
     const err = (window.haErrors || {})[p.id];
-    return err ? "erreur : " + err : v ? "→ " + v : "(vide : page sautée) " + p.template;
+    return err ? "error: " + err : v ? "→ " + v : "(empty: page skipped) " + p.template;
   }
   return "";
 }
@@ -142,13 +142,13 @@ function renderPages() {
     li.className = p.enabled ? "" : "off";
     const title = p.name || TYPE_NAMES[p.type];
     li.innerHTML = `
-      <input type="checkbox" ${p.enabled ? "checked" : ""} title="Activer">
+      <input type="checkbox" ${p.enabled ? "checked" : ""} title="Enabled">
       <span class="badge">${TYPE_NAMES[p.type]}</span>
       <span class="label"><b></b><small></small></span>
-      <button class="ghost icon" data-move="-1" ${i === 0 ? "disabled" : ""} title="Monter">↑</button>
-      <button class="ghost icon" data-move="1" ${i === pages.length - 1 ? "disabled" : ""} title="Descendre">↓</button>
-      ${["text", "ha"].includes(p.type) ? '<button class="ghost icon" data-edit title="Modifier">✎</button>' : ""}
-      <button class="ghost icon" data-del title="Supprimer">✕</button>`;
+      <button class="ghost icon" data-move="-1" ${i === 0 ? "disabled" : ""} title="Move up">↑</button>
+      <button class="ghost icon" data-move="1" ${i === pages.length - 1 ? "disabled" : ""} title="Move down">↓</button>
+      ${["text", "ha"].includes(p.type) ? '<button class="ghost icon" data-edit title="Edit">✎</button>' : ""}
+      <button class="ghost icon" data-del title="Delete">✕</button>`;
     $("b", li).textContent = title;
     $("small", li).textContent = pageSummary(p);
     $("input", li).addEventListener("change", async (ev) => {
@@ -165,7 +165,7 @@ function renderPages() {
     const edit = $("[data-edit]", li);
     if (edit) edit.addEventListener("click", () => openPageDialog(p));
     $("[data-del]", li).addEventListener("click", async () => {
-      if (!confirm(`Supprimer la page « ${title} » ?`)) return;
+      if (!confirm(`Delete the page "${title}"?`)) return;
       await api("DELETE", `/api/pages/${p.id}`);
       await loadPages();
     });
@@ -191,10 +191,10 @@ function openPageDialog(page) {
   f.template.value = page.template || "";
   f.color.value = toColorInput(page.color || "ffffff");
   f.icon.value = page.icon || "";
-  $("#page-dialog-title").textContent = (page.id ? "Modifier : " : "Nouvelle page : ") + TYPE_NAMES[page.type];
+  $("#page-dialog-title").textContent = (page.id ? "Edit: " : "New page: ") + TYPE_NAMES[page.type];
   $$("[data-for]", pageForm).forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(page.type); });
   const v = (window.haValues || {})[page.id];
-  $("#page-ha-value").textContent = page.id && page.type === "ha" ? `Valeur actuelle : ${v || "(vide)"}` : "";
+  $("#page-ha-value").textContent = page.id && page.type === "ha" ? `Current value: ${v || "(empty)"}` : "";
   $("#page-error").hidden = true;
   updatePagePreview();
   dialog.showModal();
@@ -257,9 +257,9 @@ settingsForm.addEventListener("submit", async (ev) => {
   }
   try {
     const r = await api("PUT", "/api/settings", body);
-    $("#settings-result").textContent = r.changed.length ? "Enregistré" : "Rien n'a changé";
+    $("#settings-result").textContent = r.changed.length ? "Saved" : "Nothing changed";
   } catch (e) {
-    $("#settings-result").textContent = "Erreur : " + e.message;
+    $("#settings-result").textContent = "Error: " + e.message;
   }
 });
 
@@ -273,7 +273,7 @@ $("#btn-resume").addEventListener("click", async () => { await api("POST", "/api
 (async () => {
   icons = await api("GET", "/api/icons");
   fillIconSelects();
-  notifyForm.elements.icon.value = "cloche";
+  notifyForm.elements.icon.value = "bell";
   updateNotifyPreview();
   await Promise.all([loadSettings(), loadPages(), pollStatus()]);
   setInterval(pollStatus, 3000);
