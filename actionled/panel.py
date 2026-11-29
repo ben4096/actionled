@@ -182,7 +182,11 @@ class Panel:
             log.debug("no reply to the second handshake step")
         for command in self.after_connect:
             await self._client.write_gatt_char(WRITE_UUID, command, response=True)
-            log.info("after connect: sent %s", command.hex(" "))
+            try:  # consume the reply so it cannot be mistaken for a frame ack later
+                reply = await self._expect(lambda d: d[2:4] == command[2:4], 2.0)
+                log.info("after connect: %s -> %s", command.hex(" "), reply.hex(" "))
+            except TimeoutError:
+                log.info("after connect: %s (no reply)", command.hex(" "))
 
     async def close(self) -> None:
         async with self._lock:
@@ -244,7 +248,8 @@ class Panel:
         windows = frame_bytes(kind, payload)
 
         def is_status(d: bytes) -> bool:
-            return len(d) == 5 and d[0] == 0x05 and d[1] == 0x00
+            # frame acks are `05 00 KK 00 SS`; command replies are `05 00 CC 80 SS` (e.g. brightness)
+            return len(d) == 5 and d[0] == 0x05 and d[1] == 0x00 and d[3] == 0x00
 
         async def op() -> None:
             self._drain()
@@ -279,7 +284,8 @@ class Panel:
                 await asyncio.sleep(0.06)
             await self._write(frame)
             try:
-                ack = await self._expect(lambda d: len(d) == 5 and d[0] == 0x05, 4.0 + len(frame) / 1000)
+                ack = await self._expect(lambda d: len(d) == 5 and d[0] == 0x05 and d[3] != 0x80,
+                                         4.0 + len(frame) / 1000)
                 log.info("sent native text %d B in %.1fs (ack %s)", len(frame), time.monotonic() - start,
                          ack.hex(" "))
             except TimeoutError:
@@ -294,7 +300,7 @@ class Panel:
             self._drain()
             await self._client.write_gatt_char(WRITE_UUID, payload, response=True)
             try:
-                reply = await self._expect(lambda d: True, 1.5)
+                reply = await self._expect(lambda d: d[2:4] == payload[2:4], 1.5)
                 log.info("%s: reply %s", label, reply.hex(" "))
             except TimeoutError:
                 log.info("%s: sent (no reply)", label)
