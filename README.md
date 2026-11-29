@@ -87,7 +87,8 @@ POST bodies must be `application/json` (or `image/*`), which makes browsers send
 the server never answers: other web sites cannot drive the panel.
 
 Icons: `alert`, `bell`, `check`, `cloud`, `dishwasher`, `door`, `fog`, `gift`, `heart`, `info`, `partly_cloudy`,
-`printer`, `rain`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`.
+`printer`, `rain`, `school`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`. Characters the font
+cannot draw (most emoji) are left out.
 
 Effects (`"effect"` in `/api/notify`, or per page): `scroll` (default: only when the text is too long),
 `snow` (text over falling snow), `christmas` (the same, letters alternately red and green), and the
