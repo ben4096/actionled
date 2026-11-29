@@ -43,6 +43,7 @@
         <label>Icon<select name="icon" class="icon-select"></select></label>
         <label>Duration (s)<input type="number" name="seconds" min="3" max="600" placeholder="15"></label>
       </div>
+      <label>Effect<select name="effect"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
       <div class="screen small"><img id="notify-preview" alt="Preview"></div>
       <button type="submit">Show now</button>
       <span class="muted small" id="notify-result"></span>
@@ -98,6 +99,14 @@
         <label>Screen off<select name="power_mode"><option value="panel">panel command</option><option value="software">black frame</option></select></label>
       </fieldset>
       <fieldset>
+        <legend>Night mode</legend>
+        <label class="check"><input type="checkbox" name="schedule_enabled"> Follow the schedule</label>
+        <label>Dim from (HH:MM or "sunset")<input name="dim_at" placeholder="sunset"></label>
+        <label>Evening brightness<input type="number" name="night_brightness" min="0" max="100" step="5"></label>
+        <label>Screen off at (empty = never)<input name="off_at" placeholder="23:00"></label>
+        <label>Screen on at<input name="on_at" placeholder="07:00"></label>
+      </fieldset>
+      <fieldset>
         <legend>Weather (Open-Meteo)</legend>
         <label>Latitude<input type="number" name="latitude" step="0.0001"></label>
         <label>Longitude<input type="number" name="longitude" step="0.0001"></label>
@@ -125,6 +134,7 @@
     <div class="grid3" data-for="text ha">
       <label>Colour<input type="color" name="color" value="#ffffff"></label>
       <label>Icon<select name="icon" class="icon-select"></select></label>
+      <label>Effect<select name="effect"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
     </div>
     <div class="screen small" data-for="text"><img id="page-preview" alt="Preview"></div>
     <div class="row">

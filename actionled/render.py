@@ -11,7 +11,7 @@ from string import hexdigits
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps, ImageSequence
 
 from .icons import ICON_SIZE, ICONS, PALETTE, draw_icon
-from .settings import Settings
+from .settings import EFFECTS, Settings
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -103,7 +103,7 @@ class Renderer:
     def __init__(self, settings: Settings) -> None:
         self.configure(settings)
 
-    def configure(self, s: Settings) -> None:
+    def configure(self, s: Settings, brightness: int | None = None) -> None:
         self.w, self.h = s.width, s.height
         self.font = _load_font(s.font, TEXT_FONTS, s.font_size)
         self.big = _load_font(s.clock_font, CLOCK_FONTS, s.clock_size)
@@ -114,7 +114,8 @@ class Renderer:
         self.native = s.native_scroll
         self.native_speed = s.native_speed
         # software dimming applies only when the panel's own brightness command is not used
-        self.dim = max(0, min(100, s.brightness)) / 100 if s.brightness_mode == "software" else 1.0
+        level = s.brightness if brightness is None else brightness
+        self.dim = max(0, min(100, level)) / 100 if s.brightness_mode == "software" else 1.0
 
     def _c(self, rgb: tuple[int, int, int]) -> tuple[int, int, int]:
         return rgb if self.dim >= 1 else tuple(int(v * self.dim) for v in rgb)
@@ -160,7 +161,8 @@ class Renderer:
 
     # ---- frames -----------------------------------------------------------
 
-    def text(self, text: str, color="ffffff", icon: str | None = None, bg="000000") -> Frame:
+    def text(self, text: str, color="ffffff", icon: str | None = None, bg="000000",
+             effect: str | None = None) -> Frame:
         if icon and icon not in ICONS:
             raise ValueError(f"unknown icon {icon!r}; choose from: {', '.join(sorted(ICONS))}")
         fg, bgc = parse_color(color), parse_color(bg)
@@ -170,15 +172,19 @@ class Renderer:
         y = self._text_y()
         width = int(self.font.getlength(text))
 
-        if width <= area:
+        if effect and effect not in EFFECTS:
+            raise ValueError(f"unknown effect {effect!r}; choose from: {', '.join(EFFECTS)}")
+        special = effect not in (None, "", "scroll")  # an effect only the panel can play
+
+        if width <= area and not special:
             img, draw = self._canvas(bgc)
             draw.text((x0 + (area - width) // 2, y), text, font=self.font, fill=fg)
             if icon:
                 draw_icon(img, icon)
             return Frame("png", self._png(img))
 
-        if self.native:
-            return self.native_text(text, fg, icon, bgc)
+        if self.native or special:
+            return self.native_text(text, fg, icon, bgc, EFFECTS[effect or "scroll"])
 
         gap = 24
         strip = width + gap
@@ -201,7 +207,7 @@ class Renderer:
 
     # ---- native text: the panel scrolls it itself ---------------------------
 
-    def native_text(self, text: str, fg: tuple, icon: str | None, bgc: tuple) -> Frame:
+    def native_text(self, text: str, fg: tuple, icon: str | None, bgc: tuple, effect: int = 1) -> Frame:
         """Draw the line like a still frame, cut it into 8x16 tiles and send them as "glyphs".
 
         The panel lays its glyphs side by side, so proportional text keeps its natural
@@ -209,28 +215,47 @@ class Renderer:
         colour, which lets an icon (in its main colour) lead the text. The panel draws no
         background colour here: it stays black.
         """
+        scrolling = effect in (1, 2)
         segments: list[tuple[tuple, Image.Image]] = []
         if icon:
             segments.append(self._icon_mono(icon))
-        segments.append((fg, self._text_strip(text)))
+        area = self.w - (16 if icon else 0)
+        text_w = int(self.font.getlength(text))
+        if not scrolling and text_w <= area:
+            segments.append((fg, self._text_strip(text, width=area, x=(area - text_w) // 2)))  # centred
+        else:
+            segments.append((fg, self._text_strip(text)))
         tiles = []
         for color, img in segments:
             for x in range(0, img.width, GLYPH_W):
                 tiles.append((self._c(color), _tile_bytes(img, x)))
         tiles = tiles[:MAX_GLYPHS]
-        record = encode_text_record(tiles, effect=1, speed=self.native_speed)
+        record = encode_text_record(tiles, effect=effect, speed=self.native_speed)
+        if not scrolling:
+            return Frame("text", record, 0.0, self._native_still(segments, effect))
         width = len(tiles) * GLYPH_W
         px_per_s = max(5.0, self.native_speed * NATIVE_PX_PER_S_PER_SPEED)
         return Frame("text", record, (width + self.w) / px_per_s, self._native_preview(segments, px_per_s))
 
-    def _text_strip(self, text: str) -> Image.Image:
-        width = int(self.font.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
+    def _text_strip(self, text: str, width: int | None = None, x: int = 1) -> Image.Image:
+        if width is None:
+            width = int(self.font.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
         width = -(-width // GLYPH_W) * GLYPH_W
         img = Image.new("1", (width, GLYPH_H), 0)
         draw = ImageDraw.Draw(img)
         draw.fontmode = "1"
-        draw.text((1, self._text_y()), text, font=self.font, fill=1)
+        draw.text((x, self._text_y()), text, font=self.font, fill=1)
         return img
+
+    def _native_still(self, segments: list[tuple[tuple, Image.Image]], effect: int) -> bytes:
+        """Preview of a non-scrolling panel effect: the first screen (blinking when it blinks)."""
+        frame = Image.new("RGB", (self.w, self.h), (0, 0, 0))
+        x = 0
+        for color, img in segments:
+            frame.paste(Image.new("RGB", img.size, color), (x, 0), img)
+            x += img.width
+        frames = [frame, Image.new("RGB", (self.w, self.h), (0, 0, 0))] if effect in (5, 6) else [frame]
+        return self._gif_raw(frames, 500, frame)
 
     @staticmethod
     def _icon_mono(name: str) -> tuple[tuple, Image.Image]:

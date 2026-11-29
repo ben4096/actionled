@@ -50,6 +50,12 @@ class Settings:
     brightness_mode: str = "panel"
     screen_on: bool = True
     power_mode: str = "panel"
+    # night mode: day brightness from on_at, night_brightness from dim_at, screen off from off_at
+    schedule_enabled: bool = False
+    dim_at: str = "sunset"  # "sunset" or "HH:MM"
+    night_brightness: int = 25
+    off_at: str = "23:00"  # "" = never off
+    on_at: str = "07:00"
     # long text: let the panel scroll it itself (tiny upload) instead of sending a GIF
     native_scroll: bool = True
     native_speed: int = 40  # 80 scrolls too fast to read comfortably
@@ -117,6 +123,8 @@ class Settings:
                     value = _coerce(key, types[key], value)
                 if key in _CHOICES and value not in _CHOICES[key]:
                     raise ValueError(f"{key} must be one of {', '.join(_CHOICES[key])}")
+                if key in _TIMES:
+                    _check_time(key, value)
             except ValueError as error:
                 if strict:
                     raise
@@ -134,6 +142,25 @@ class Settings:
 
 
 _CHOICES = {"brightness_mode": ("panel", "software"), "power_mode": ("panel", "software")}
+_TIMES = {"dim_at": ("sunset",), "off_at": ("",), "on_at": ()}  # key -> extra allowed words
+EFFECTS = {"scroll": 1, "scroll_right": 2, "fixed": 0, "blink": 5, "breathe": 6, "snow": 7, "laser": 8}
+
+
+def parse_hhmm(text: str):
+    """'07:30' -> datetime.time, or None if it is not a time."""
+    from datetime import time
+    try:
+        hours, minutes = str(text).strip().split(":")
+        return time(int(hours), int(minutes))
+    except (ValueError, TypeError):
+        return None
+
+
+def _check_time(key: str, value: str) -> None:
+    if value in _TIMES[key] or parse_hhmm(value) is not None:
+        return
+    words = " or ".join(repr(w) for w in _TIMES[key] if w) or ""
+    raise ValueError(f"{key} must be HH:MM{' or ' + words if words else ''}")
 
 
 def _coerce(key: str, type_name, value):
@@ -169,6 +196,9 @@ def normalize_page(page: dict) -> dict:
         out["name"] = str(page.get("name") or "").strip()
         out["color"] = str(page.get("color") or "ffffff")
         out["icon"] = page.get("icon") or None
+        out["effect"] = page.get("effect") or "scroll"
+        if out["effect"] not in EFFECTS:
+            raise ValueError(f"effect must be one of {', '.join(EFFECTS)}")
     if kind == "text":
         out["text"] = str(page.get("text") or "").strip()
         if not out["text"]:

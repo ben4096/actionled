@@ -12,7 +12,9 @@ as a small Docker container (made for Unraid) and shows, in turn:
 - your own text pages;
 - **Home Assistant** pages: any Jinja template, updated live (`{{ states('sensor.living_room_temperature') }}°C`);
 - **alerts** that cut in: from Home Assistant automations, from the web page, or from any script
-  through the HTTP API.
+  through the HTTP API;
+- the panel's own effects for any page or alert: scroll, snow, blink, breathe, laser;
+- a **night mode**: dimmed from sunset (or a set time), screen off at night, back on in the morning.
 
 Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the panel as a PNG, or as
 an animated GIF that the panel plays itself when the text is too long to fit.
@@ -59,6 +61,7 @@ address banned.
     icon: bell          # optional
     color: "00ff80"     # optional
     seconds: 20         # optional
+    effect: snow        # optional
 ```
 
 **Sensor pages**: add a "Home Assistant" page in the web interface with a template. If the template
@@ -82,8 +85,11 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
-Icons: `alert`, `bell`, `check`, `cloud`, `door`, `fog`, `heart`, `info`, `partly_cloudy`, `printer`,
-`rain`, `snow`, `storm`, `sun`, `thermometer`, `washer`.
+Icons: `alert`, `bell`, `check`, `cloud`, `door`, `fog`, `gift`, `heart`, `info`, `partly_cloudy`,
+`printer`, `rain`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`.
+
+Effects (`"effect"` in `/api/notify`, or per page): `scroll` (default: only when the text is too long),
+`snow`, `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. They are played by the panel itself.
 
 ## The protocol
 
