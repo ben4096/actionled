@@ -22,11 +22,16 @@ from .sources import Weather
 log = logging.getLogger(__name__)
 
 
+HOLD_HOURS = 12  # a kept notification older than this is stale by the time the screen comes back
+
+
 @dataclass
 class Notice:
     label: str
     frame: Frame
     seconds: float
+    keep: bool = False  # arriving while the screen is off: shown when it comes back on
+    since: float = 0.0  # time.monotonic() when it arrived
 
 
 class Display:
@@ -39,6 +44,7 @@ class Display:
         self.http = http
         self.weather = Weather(settings.latitude, settings.longitude)
         self.notices: deque[Notice] = deque()
+        self.held: deque[Notice] = deque(maxlen=20)  # kept notifications waiting for the screen
         self.paused_until = 0.0
         self.current = ""
         self.current_frame: Frame | None = None
@@ -145,20 +151,35 @@ class Display:
             await self.panel.set_power(on)
         self._blanked = False
         self._last_sent = None
-        if not on:
+        if on:
+            self._release_held()
+        else:
+            self.held.extend(n for n in self.notices if n.keep)
             self.notices.clear()
         self._wake.set()
 
-    def notify(self, frame: Frame, label: str, seconds: float | None = None) -> None:
-        if not self.settings.screen_on:
-            log.info("screen is off: %s dropped", label)
-            return
+    def _release_held(self) -> None:
+        fresh = [n for n in self.held if time.monotonic() - n.since < HOLD_HOURS * 3600]
+        self.held.clear()
+        if fresh:
+            log.info("screen back on: %d kept notification(s) to show", len(fresh))
+        self.notices.extend(fresh)
+
+    def notify(self, frame: Frame, label: str, seconds: float | None = None, keep: bool = False) -> None:
         seconds = seconds or self.settings.notify_seconds
         if frame.kind == "gif":
             seconds = max(seconds, 2 * frame.seconds)  # let a scrolling GIF come round twice
         elif frame.kind == "text":
             seconds = max(seconds, 1.2 * frame.seconds)  # at least one full pass of the panel's scroll
-        self.notices.append(Notice(label, frame, seconds))
+        notice = Notice(label, frame, seconds, keep, time.monotonic())
+        if not self.settings.screen_on:
+            if keep:
+                self.held.append(notice)
+                log.info("screen is off: %s kept for later", label)
+            else:
+                log.info("screen is off: %s dropped", label)
+            return
+        self.notices.append(notice)
         self._wake.set()
 
     def notify_text(self, data: dict) -> Frame:
@@ -169,7 +190,8 @@ class Display:
         frame = self.renderer.text(text, data.get("color") or "ffffff", data.get("icon") or None,
                                    data.get("bg") or "000000", data.get("effect") or None)
         seconds = data.get("seconds")
-        self.notify(frame, f"message: {text[:40]}", float(seconds) if seconds else None)
+        keep = data.get("keep") in (True, 1) or str(data.get("keep", "")).lower() in ("true", "1", "yes", "on")
+        self.notify(frame, f"message: {text[:40]}", float(seconds) if seconds else None, keep)
         return frame
 
     def on_ha_notify(self, data: dict) -> None:
@@ -336,6 +358,7 @@ class Display:
             "showing": self.current,
             "paused_minutes": round(paused / 60, 1),
             "pending_notifications": len(self.notices),
+            "kept_for_screen_on": len(self.held),
             "last_error": self.last_error,
             "ha": self.ha.status(),
             "ha_values": self.ha.values,

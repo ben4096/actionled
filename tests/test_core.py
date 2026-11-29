@@ -177,6 +177,33 @@ def test_panel_effects():
     assert r.text("Hi", "ff0000").kind == "png"  # no effect: a plain still frame
 
 
+def test_kept_notifications_wait_for_the_screen(tmp_path, monkeypatch):
+    import asyncio
+
+    from actionled.display import Display
+
+    monkeypatch.setenv("ACTIONLED_DATA", str(tmp_path))
+
+    class FakeHA:
+        def set_templates(self, templates):
+            pass
+
+    class FakePanel:
+        after_connect: list = []
+
+        async def set_power(self, on):
+            pass
+
+    s = Settings()
+    s.screen_on = False
+    d = Display(s, FakePanel(), Renderer(s), FakeHA(), None)
+    d.notify_text({"text": "Louis will be home soon."})  # stale by morning: dropped
+    d.notify_text({"text": "Louis - nouvelle note", "keep": True})
+    assert not d.notices and len(d.held) == 1
+    asyncio.run(d.set_screen(True))
+    assert [n.label for n in d.notices] == ["message: Louis - nouvelle note"] and not d.held
+
+
 def test_emoji_the_font_lacks_are_dropped():
     r = Renderer(Settings())
     assert r.drawable("📊 Louis — nouvelle note\nMathématiques : 15/20") == "Louis — nouvelle note Mathématiques : 15/20"

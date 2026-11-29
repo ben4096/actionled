@@ -83,6 +83,10 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 | GET, PUT | `/api/settings` | |
 | POST | `/api/pause`, `/api/resume` | `{"minutes": 10}`: free the Bluetooth link for the phone app |
 
+A notification that arrives while the screen is off is dropped, unless it has `"keep": true`: then it is
+shown when the screen comes back on (if it is less than 12 hours old). Use it for news that still matters
+in the morning, not for "will be home soon".
+
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
