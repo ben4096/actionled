@@ -167,6 +167,8 @@ def test_panel_effects():
     r = Renderer(Settings())
     frame = r.text("Hi", "ff0000", "tree", effect="blink")
     assert frame.kind == "text" and frame.data[4] == 5  # short text still goes native for the effect
+    cut = r.text("Dishwasher done!", "00ff80", "dishwasher", effect="blink")
+    assert cut.kind == "text" and cut.data[4] == 1 and cut.seconds > 0  # too long to blink: it scrolls
     snow = r.text("Ho ho ho!", "ff0000", effect="christmas")  # drawn here: a looping GIF
     img = Image.open(BytesIO(snow.data))
     assert snow.kind == "gif" and img.is_animated and img.n_frames == 40

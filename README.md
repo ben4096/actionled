@@ -86,12 +86,13 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 POST bodies must be `application/json` (or `image/*`), which makes browsers send a CORS preflight that
 the server never answers: other web sites cannot drive the panel.
 
-Icons: `alert`, `bell`, `check`, `cloud`, `door`, `fog`, `gift`, `heart`, `info`, `partly_cloudy`,
+Icons: `alert`, `bell`, `check`, `cloud`, `dishwasher`, `door`, `fog`, `gift`, `heart`, `info`, `partly_cloudy`,
 `printer`, `rain`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`.
 
 Effects (`"effect"` in `/api/notify`, or per page): `scroll` (default: only when the text is too long),
 `snow` (text over falling snow), `christmas` (the same, letters alternately red and green), and the
-panel's own `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. Use pure colours (`ff0000`, not
+panel's own `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. Those show one screen only, so a
+text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 `ff4040`): on these LEDs a red with some green and blue in it looks pink.
 
 ## The protocol
