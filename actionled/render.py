@@ -306,12 +306,14 @@ class Renderer:
         colour, which lets an icon (in its main colour) lead the text. The panel draws no
         background colour here: it stays black.
         """
-        scrolling = effect in (1, 2)
         segments: list[tuple[tuple, Image.Image]] = []
         if icon:
             segments.append(self._icon_mono(icon))
         area = self.w - (16 if icon else 0)
         text_w = int(self.font.getlength(text))
+        if effect not in (1, 2) and text_w > area:
+            effect = 1  # blink, fixed, laser... show one screen only: the end would be cut off
+        scrolling = effect in (1, 2)
         if not scrolling and text_w <= area:
             segments.append((fg, self._text_strip(text, width=area, x=(area - text_w) // 2)))  # centred
         else:

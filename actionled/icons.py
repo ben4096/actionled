@@ -238,6 +238,23 @@ ICONS.update({
 })
 
 ICONS.update({
+    "dishwasher": [  # spray over a rack of plates
+        "WWWWWWWWWWWW",
+        "W.YY...g.g.W",
+        "WWWWWWWWWWWW",
+        "W..B..B..B.W",
+        "W.B..B..B..W",
+        "W..........W",
+        "W.CC.CC.CC.W",
+        "W.CC.CC.CC.W",
+        "W.CC.CC.CC.W",
+        "W.GGGGGGGG.W",
+        "W..........W",
+        "WWWWWWWWWWWW",
+    ],
+})
+
+ICONS.update({
     "tree": [
         ".....YY.....",
         "....YYYY....",
