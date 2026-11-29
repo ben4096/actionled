@@ -47,6 +47,8 @@ main {
 .row.wrap { flex-wrap: wrap; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+label.inline { flex-direction: row; align-items: center; gap: 10px; margin: 0; color: var(--text); }
+input[type=range] { width: 180px; padding: 0; accent-color: var(--accent); }
 input, select, textarea {
   font: inherit; color: var(--text); background: #0f1218; border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 10px; width: 100%;

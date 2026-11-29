@@ -45,7 +45,15 @@ class Settings:
     height: int = 16
     chunk_size: int = 244
     fast_write: bool = True
-    brightness: int | None = None
+    # screen: "panel" uses the panel's own command, "software" dims / blanks the frames we send
+    brightness: int = 100
+    brightness_mode: str = "panel"
+    screen_on: bool = True
+    power_mode: str = "panel"
+    # long text: let the panel scroll it itself (tiny upload) instead of sending a GIF
+    native_scroll: bool = True
+    native_speed: int = 80
+    native_font_size: int = 9
     # carousel
     page_seconds: float = 10.0
     notify_seconds: float = 15.0
@@ -75,7 +83,7 @@ class Settings:
         if path.exists():
             try:
                 raw = json.loads(path.read_text(encoding="utf-8"))
-                s.update(raw)
+                s.update(raw, strict=False)
             except Exception as error:
                 log.error("cannot read %s (%s); using defaults", path, error)
         if os.environ.get("PANEL_ADDRESS"):
@@ -92,17 +100,29 @@ class Settings:
 
     # ---- editing -----------------------------------------------------------
 
-    def update(self, values: dict) -> list[str]:
-        """Apply known keys with type coercion; return the keys that changed."""
+    def update(self, values: dict, strict: bool = True) -> list[str]:
+        """Apply known keys with type coercion; return the keys that changed.
+
+        strict=False (loading a saved file) skips bad values instead of failing, so one
+        stale key from an older version never throws away the pages.
+        """
         changed = []
         types = {f.name: f.type for f in fields(self)}
         for key, value in values.items():
             if key not in types:
                 continue
-            if key == "pages":
-                value = [normalize_page(p) for p in value]
-            else:
-                value = _coerce(key, types[key], value)
+            try:
+                if key == "pages":
+                    value = [normalize_page(p) for p in value]
+                else:
+                    value = _coerce(key, types[key], value)
+                if key in _CHOICES and value not in _CHOICES[key]:
+                    raise ValueError(f"{key} must be one of {', '.join(_CHOICES[key])}")
+            except ValueError as error:
+                if strict:
+                    raise
+                log.warning("settings: %s ignored (%s)", key, error)
+                continue
             if getattr(self, key) != value:
                 setattr(self, key, value)
                 changed.append(key)
@@ -114,6 +134,9 @@ class Settings:
         return data
 
 
+_CHOICES = {"brightness_mode": ("panel", "software"), "power_mode": ("panel", "software")}
+
+
 def _coerce(key: str, type_name, value):
     t = str(type_name)
     if value is None or value == "":
@@ -121,6 +144,7 @@ def _coerce(key: str, type_name, value):
             return None
         if t == "str":
             return ""
+        raise ValueError(f"{key} needs a value")
     try:
         if t.startswith("bool"):
             return value if isinstance(value, bool) else str(value).lower() in ("1", "true", "on", "yes")

@@ -44,7 +44,9 @@ class Display:
         self._last_sent: bytes | None = None
         self._index = 0
         self._wake = asyncio.Event()
+        self._blanked = False
         self.sync_ha_templates()
+        self._sync_panel_commands()
 
     # ---- inputs ------------------------------------------------------------
 
@@ -52,20 +54,66 @@ class Display:
         self.ha.set_templates({p["id"]: p["template"] for p in self.settings.pages
                                if p["type"] == "ha" and p.get("enabled", True)})
 
-    def settings_changed(self) -> None:
+    def _sync_panel_commands(self) -> None:
+        """Brightness the panel gets back after every reconnection (panel mode only)."""
+        s = self.settings
+        level = s.brightness if s.brightness_mode == "panel" else 100
+        self.panel.after_connect = [Panel.brightness_command(level)]
+
+    def settings_changed(self, changed: list[str] | None = None) -> None:
         s = self.settings
         self.renderer.configure(s)
         self.panel.configure(s.panel_address, s.chunk_size, s.fast_write)
         self.weather = Weather(s.latitude, s.longitude)
         self.ha.set_event_type(s.ha_event)
         self.sync_ha_templates()
+        self._sync_panel_commands()
+        if changed and "brightness_mode" in changed:
+            asyncio.get_running_loop().create_task(self._apply_brightness())
         self._last_sent = None  # re-render the current page with the new look
         self._wake.set()
 
+    # ---- screen ------------------------------------------------------------
+
+    async def _apply_brightness(self) -> None:
+        s = self.settings
+        try:
+            await self.panel.set_brightness(s.brightness if s.brightness_mode == "panel" else 100)
+        except PanelError as error:
+            self.last_error = str(error)
+            log.warning("brightness not applied: %s", error)
+
+    async def set_brightness(self, level: int) -> None:
+        s = self.settings
+        s.brightness = max(0, min(100, int(level)))
+        s.save()
+        self._sync_panel_commands()
+        if s.brightness_mode == "panel":
+            await self._apply_brightness()
+        else:
+            self.renderer.configure(s)
+            self._last_sent = None
+            self._wake.set()
+
+    async def set_screen(self, on: bool) -> None:
+        s = self.settings
+        s.screen_on = bool(on)
+        s.save()
+        if s.power_mode == "panel":
+            await self.panel.set_power(on)
+        self._blanked = False
+        self._last_sent = None
+        if not on:
+            self.notices.clear()
+        self._wake.set()
+
     def notify(self, frame: Frame, label: str, seconds: float | None = None) -> None:
+        if not self.settings.screen_on:
+            log.info("screen is off: %s dropped", label)
+            return
         seconds = seconds or self.settings.notify_seconds
-        if frame.kind == "gif":
-            seconds = max(seconds, 2 * frame.seconds)  # let a scrolling text run twice
+        if frame.kind in ("gif", "text"):
+            seconds = max(seconds, 2 * frame.seconds)  # let a scrolling text come round twice
         self.notices.append(Notice(label, frame, seconds))
         self._wake.set()
 
@@ -143,6 +191,8 @@ class Display:
         try:
             if frame.kind == "gif":
                 await self.panel.send_gif(frame.data)
+            elif frame.kind == "text":
+                await self.panel.send_text(frame.data)
             else:
                 await self.panel.send_png(frame.data)
         except PanelError as error:
@@ -156,16 +206,23 @@ class Display:
         self.last_error = None
         return True
 
+    async def _screen_off(self) -> None:
+        """Screen off: nothing goes to the panel; in software mode it first gets a black frame."""
+        if self.settings.power_mode == "software" and not self._blanked:
+            black = self.renderer.blank()
+            if await self._show("screen off", black):
+                self._blanked = True
+        self.current = "screen off"
+        await self._sleep(3600)
+
     async def run(self) -> None:
-        if self.settings.brightness is not None:
-            try:
-                await self.panel.set_brightness(self.settings.brightness)
-            except PanelError as error:
-                log.warning("brightness not set: %s", error)
         failures = 0
         empty = 0
         while True:
             self._wake.clear()
+            if not self.settings.screen_on:
+                await self._screen_off()
+                continue
             remaining = self.paused_until - time.monotonic()
             if remaining > 0:
                 if self.panel.connected:
@@ -221,6 +278,12 @@ class Display:
                 "device_type": self.panel.device_type,
                 "mtu": self.panel.mtu,
                 "last_upload": self.panel.last_upload,
+            },
+            "screen": {
+                "on": self.settings.screen_on,
+                "brightness": self.settings.brightness,
+                "brightness_mode": self.settings.brightness_mode,
+                "power_mode": self.settings.power_mode,
             },
             "showing": self.current,
             "paused_minutes": round(paused / 60, 1),

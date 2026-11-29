@@ -38,11 +38,11 @@ def test_short_text_is_a_still_image():
 
 
 def test_long_text_scrolls():
-    r = Renderer(Settings())
+    r = Renderer(Settings())  # native scroll by default: tiny upload, GIF preview for the web page
     frame = r.text("The washing machine has finished", "00ff80", "bell")
-    img = Image.open(BytesIO(frame.data))
-    assert frame.kind == "gif" and img.is_animated and img.size == (64, 16)
-    assert frame.seconds > 1
+    img = Image.open(BytesIO(frame.image))
+    assert frame.kind == "text" and img.is_animated and img.size == (64, 16)
+    assert frame.seconds > 1 and len(frame.data) < 1000
 
 
 def test_clock_and_date():
@@ -71,6 +71,51 @@ def test_settings_roundtrip(tmp_path):
     again = Settings.load(path)
     assert again.page_seconds == 12.0 and again.fast_write is False
     assert again.pages[-1]["template"] == "{{ 1 }}"
+
+
+def test_native_text_record_layout():
+    from actionled.render import encode_text_record
+    tiles = [((255, 255, 255), (0, 0, 0), bytes(range(10))) for _ in range(5)]
+    record = encode_text_record(tiles, effect=1, speed=80)
+    assert len(record) == 20 * 5 + 14  # same size rule as the reference sender
+    assert record[:7] == bytes([5, 0, 1, 1, 1, 80, 0])
+    assert record[7:10] == b"\xff\xff\xff" and record[13:15] == b"\x00\x00"
+
+
+def test_native_text_frame_and_bits():
+    from actionled.panel import text_frame
+    from actionled.render import _tile_bytes
+    img = Image.new("1", (8, 10), 0)
+    img.putpixel((0, 0), 1)  # leftmost pixel -> bit 0
+    img.putpixel((7, 1), 1)  # rightmost pixel -> bit 7
+    assert _tile_bytes(img, 0)[:2] == bytes([0x01, 0x80])
+    r = Renderer(Settings())
+    frame = r.text("A long message that the panel scrolls by itself", "00ff80", "bell")
+    assert frame.kind == "text" and frame.preview[:3] == b"GIF"
+    packet = text_frame(frame.data)
+    assert packet[2:5] == b"\x00\x01\x00" and packet[13:15] == b"\x00\x65"
+    assert int.from_bytes(packet[:2], "little") == len(packet)
+
+
+def test_gif_when_native_scroll_is_off():
+    s = Settings()
+    s.native_scroll = False
+    assert Renderer(s).text("A long message that has to scroll", "ffffff").kind == "gif"
+
+
+def test_old_settings_file_with_null_brightness(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"brightness": null, "page_seconds": 7, "pages": [{"type": "clock"}]}', encoding="utf-8")
+    s = Settings.load(path)
+    assert s.brightness == 100 and s.page_seconds == 7 and s.pages[0]["type"] == "clock"
+
+
+def test_software_dimming():
+    s = Settings()
+    s.brightness, s.brightness_mode = 50, "software"
+    frame = Renderer(s).text("ok", "ffffff")
+    img = Image.open(BytesIO(frame.data)).convert("RGB")
+    assert max(hi for _, hi in img.getextrema()) <= 128
 
 
 def test_page_validation():

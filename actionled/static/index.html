@@ -21,6 +21,10 @@
     <div class="screen"><img id="live" alt="What the panel shows"></div>
     <p class="muted" id="showing">…</p>
     <p class="error" id="panel-error" hidden></p>
+    <div class="row wrap">
+      <button id="btn-screen" class="ghost">Turn screen off</button>
+      <label class="inline">Brightness <input type="range" id="brightness" min="0" max="100" step="5"> <span id="brightness-value"></span></label>
+    </div>
     <div class="row">
       <button id="btn-pause" class="ghost">Release Bluetooth for 10 min</button>
       <button id="btn-resume" class="ghost" hidden>Resume</button>
@@ -78,11 +82,19 @@
         <label>Date colour<input type="color" name="date_color"></label>
       </fieldset>
       <fieldset>
-        <legend>Scrolling and font</legend>
-        <label>Pixels per frame<input type="number" name="scroll_step" min="1" max="8"></label>
-        <label>Frame duration (ms)<input type="number" name="scroll_ms" min="20" max="500"></label>
+        <legend>Long text</legend>
+        <label class="check"><input type="checkbox" name="native_scroll"> Let the panel scroll it (much faster upload)</label>
+        <label>Panel scroll speed (0-100)<input type="number" name="native_speed" min="0" max="100"></label>
+        <label>Panel text size<input type="number" name="native_font_size" min="6" max="12"></label>
+        <label>GIF: pixels per frame<input type="number" name="scroll_step" min="1" max="8"></label>
+        <label>GIF: frame duration (ms)<input type="number" name="scroll_ms" min="20" max="500"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Font and screen</legend>
         <label>Text size<input type="number" name="font_size" min="7" max="16"></label>
         <label>Clock size<input type="number" name="clock_size" min="8" max="20"></label>
+        <label>Brightness control<select name="brightness_mode"><option value="panel">panel command</option><option value="software">dim the pixels</option></select></label>
+        <label>Screen off<select name="power_mode"><option value="panel">panel command</option><option value="software">black frame</option></select></label>
       </fieldset>
       <fieldset>
         <legend>Weather (Open-Meteo)</legend>

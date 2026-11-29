@@ -23,7 +23,8 @@ STATIC = Path(__file__).parent / "static"
 
 # Settings the web page may change. HA's URL and token are deliberately absent.
 EDITABLE = {
-    "panel_address", "chunk_size", "fast_write", "brightness",
+    "panel_address", "chunk_size", "fast_write", "brightness_mode", "power_mode",
+    "native_scroll", "native_speed", "native_font_size",
     "page_seconds", "notify_seconds", "clock_color", "date_color",
     "latitude", "longitude", "font_size", "clock_size", "scroll_step", "scroll_ms",
     "ha_event",
@@ -76,7 +77,7 @@ def make_app(settings: Settings, display: Display) -> web.Application:
         frame = display.current_frame
         if frame is None:
             return web.Response(status=204)
-        return web.Response(body=frame.data, content_type=frame.mime, headers={"Cache-Control": "no-store"})
+        return web.Response(body=frame.image, content_type=frame.mime, headers={"Cache-Control": "no-store"})
 
     @routes.get("/api/render")
     async def render(request):
@@ -85,7 +86,8 @@ def make_app(settings: Settings, display: Display) -> web.Application:
             frame = display.renderer.text(q.get("text", ""), q.get("color") or "ffffff", q.get("icon") or None)
         except ValueError as error:
             return _error(str(error))
-        return web.Response(body=frame.data, content_type=frame.mime, headers={"Cache-Control": "no-store"})
+        return web.Response(body=frame.image, content_type=frame.mime,
+                            headers={"Cache-Control": "no-store", "X-Frame-Kind": frame.kind})
 
     @routes.get("/api/icons")
     async def icons(_request):
@@ -127,7 +129,7 @@ def make_app(settings: Settings, display: Display) -> web.Application:
             return _error(str(error))
         if changed:
             settings.save()
-            display.settings_changed()
+            display.settings_changed(changed)
         return web.json_response({"ok": True, "changed": changed})
 
     @routes.get("/api/pages")
@@ -194,8 +196,8 @@ def make_app(settings: Settings, display: Display) -> web.Application:
     async def brightness(request):
         try:
             level = int((await _json(request))["level"])
-            await display.panel.set_brightness(level)
-        except (KeyError, ValueError):
+            await display.set_brightness(level)
+        except (KeyError, ValueError, TypeError):
             return _error("'level' (0-100) is required")
         except PanelError as error:
             return _error(str(error), 503)
@@ -204,7 +206,7 @@ def make_app(settings: Settings, display: Display) -> web.Application:
     @routes.post("/api/power")
     async def power(request):
         try:
-            await display.panel.set_power(bool((await _json(request)).get("on", True)))
+            await display.set_screen(bool((await _json(request)).get("on", True)))
         except PanelError as error:
             return _error(str(error), 503)
         return web.json_response({"ok": True})
