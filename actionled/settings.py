@@ -143,7 +143,10 @@ class Settings:
 
 _CHOICES = {"brightness_mode": ("panel", "software"), "power_mode": ("panel", "software")}
 _TIMES = {"dim_at": ("sunset",), "off_at": ("",), "on_at": ()}  # key -> extra allowed words
-EFFECTS = {"scroll": 1, "scroll_right": 2, "fixed": 0, "blink": 5, "breathe": 6, "snow": 7, "laser": 8}
+# value: the panel's own effect code, or None for an animation actionLED draws itself.
+# (The panel's own snow, code 7, looked poor: "snow" is drawn here instead.)
+EFFECTS = {"scroll": 1, "scroll_right": 2, "fixed": 0, "blink": 5, "breathe": 6, "laser": 8,
+           "snow": None, "christmas": None}
 
 
 def parse_hhmm(text: str):

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import os
+import random
 from dataclasses import dataclass
 from datetime import datetime
 from io import BytesIO
@@ -14,6 +16,10 @@ from .icons import ICON_SIZE, ICONS, PALETTE, draw_icon
 from .settings import EFFECTS, Settings
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+# Pure LED colours: ff4040-style reds turn pink on the panel.
+XMAS_RED, XMAS_GREEN = (255, 0, 0), (0, 200, 0)
+SNOW_NEAR, SNOW_FAR, SNOW_GROUND = (255, 255, 255), (80, 100, 140), (190, 200, 220)
+STAR_GLINT, GOLD = (255, 255, 200), (255, 190, 0)
 
 TEXT_FONTS = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -174,6 +180,8 @@ class Renderer:
 
         if effect and effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}; choose from: {', '.join(EFFECTS)}")
+        if effect in ("snow", "christmas"):
+            return self.snow_scene(text, fg, icon, festive=effect == "christmas")
         special = effect not in (None, "", "scroll")  # an effect only the panel can play
 
         if width <= area and not special:
@@ -185,6 +193,7 @@ class Renderer:
 
         if self.native or special:
             return self.native_text(text, fg, icon, bgc, EFFECTS[effect or "scroll"])
+
 
         gap = 24
         strip = width + gap
@@ -204,6 +213,88 @@ class Renderer:
         if icon:
             draw_icon(palette_src, icon)
         return Frame("gif", self._gif(frames, self.ms, palette_src), len(frames) * self.ms / 1000)
+
+    # ---- snow scene: drawn here, played by the panel as a GIF ---------------
+
+    def _draw_text(self, draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, fg: tuple,
+                   festive: bool) -> None:
+        if not festive:
+            draw.text(xy, text, font=self.font, fill=fg)
+            return
+        x, y = xy
+        colors = (XMAS_RED, XMAS_GREEN)
+        n = 0
+        for i, ch in enumerate(text):
+            if ch.strip():
+                # position from the whole prefix keeps the font's kerning
+                draw.text((x + self.font.getlength(text[:i]), y), ch, font=self.font, fill=colors[n % 2])
+                n += 1
+
+    def snow_scene(self, text: str, fg: tuple, icon: str | None, festive: bool = False) -> Frame:
+        """Text over falling snow: two layers of flakes drifting down, a snowy ground line.
+
+        The flakes move a whole number of screen heights per loop, so the GIF loops seamlessly;
+        a text too long for the screen scrolls through the snow.
+        """
+        x0 = ICON_SIZE + 3 if icon else 0
+        area = self.w - x0
+        width = int(self.font.getlength(text))
+        y = self._text_y()
+        scroll = width > area
+        strip = width + 24
+        n = max(1, strip // self.step) if scroll else 40
+        ms = self.ms if scroll else 100
+        rng = random.Random(25_12)
+        flakes = []
+        for i in range(26):
+            near = i % 3 != 0
+            flakes.append((rng.randrange(self.w), rng.random() * self.h, 2 if near else 1,
+                           rng.random() * math.tau, SNOW_NEAR if near else SNOW_FAR))
+        ground = [x for x in range(self.w) if rng.random() < 0.55]
+        frames = []
+        for f in range(n):
+            img = Image.new("RGB", (self.w, self.h), (0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            draw.fontmode = "1"
+            for fx, fy, laps, phase, color in flakes:
+                yy = int((fy + self.h * laps * f / n) % self.h)
+                xx = (fx + round(math.sin(math.tau * f / n * laps + phase))) % self.w
+                img.putpixel((xx, yy), color)
+            for gx in ground:
+                img.putpixel((gx, self.h - 1), SNOW_GROUND)
+            if scroll:
+                offset = f * self.step
+                for base in (x0 - offset, x0 - offset + strip):
+                    self._draw_text(draw, (base, y), text, fg, festive)
+            else:
+                self._draw_text(draw, (x0 + (area - width) // 2, y), text, fg, festive)
+            if icon:
+                if scroll:
+                    draw.rectangle([0, 0, x0 - 1, self.h - 2], fill=(0, 0, 0))
+                draw_icon(img, icon)
+                if icon == "tree":
+                    self._twinkle(img, f)
+            frames.append(img)
+        swatch = Image.new("RGB", (self.w, self.h * 2), (0, 0, 0))
+        swatch.paste(frames[0], (0, 0))
+        for i, color in enumerate((fg, XMAS_RED, XMAS_GREEN, SNOW_NEAR, SNOW_FAR, SNOW_GROUND, STAR_GLINT, GOLD)):
+            swatch.putpixel((i, self.h), color)
+        if icon:
+            draw_icon(swatch, icon, x=20, y=self.h + 2)
+        return Frame("gif", self._gif(frames, ms, swatch), n * ms / 1000)
+
+    @staticmethod
+    def _twinkle(img: Image.Image, f: int, x: int = 1, y: int = 2) -> None:
+        """The tree's star glints and its baubles turn gold in turn."""
+        bauble = 0
+        for j, row in enumerate(ICONS["tree"]):
+            for i, ch in enumerate(row):
+                if ch == "Y" and (f // 5) % 2:
+                    img.putpixel((x + i, y + j), STAR_GLINT)
+                elif ch == "R":
+                    if (f // 4 + bauble) % 3 == 0:
+                        img.putpixel((x + i, y + j), GOLD)
+                    bauble += 1
 
     # ---- native text: the panel scrolls it itself ---------------------------
 
