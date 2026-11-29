@@ -63,7 +63,7 @@ async function pollStatus() {
       $("#brightness").value = s.screen.brightness;
       $("#brightness-value").textContent = s.screen.brightness + "%";
     }
-    if (!s.screen.on) setChip($("#chip-panel"), "Screen off", "warn");
+    if (!s.screen.on) setChip($("#chip-panel"), s.screen.phase === "night" ? "Screen off (night)" : "Screen off", "warn");
     $("#btn-pause").hidden = s.paused_minutes > 0;
     $("#btn-resume").hidden = !(s.paused_minutes > 0);
     let haText = s.ha.configured ? `${label}${s.ha.version ? " (" + s.ha.version + ")" : ""} — ${s.ha.url}` : label;
@@ -97,8 +97,8 @@ function fillIconSelects() {
   }
 }
 
-function previewUrl(text, color, icon) {
-  const q = new URLSearchParams({ text: text || " ", color: hex(color), icon: icon || "" });
+function previewUrl(text, color, icon, effect) {
+  const q = new URLSearchParams({ text: text || " ", color: hex(color), icon: icon || "", effect: effect || "" });
   return "/api/render?" + q.toString();
 }
 
@@ -112,13 +112,13 @@ function debounce(fn, ms) {
 const notifyForm = $("#notify-form");
 const updateNotifyPreview = debounce(() => {
   const f = notifyForm.elements;
-  $("#notify-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value);
+  $("#notify-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value, f.effect.value);
 }, 250);
 notifyForm.addEventListener("input", updateNotifyPreview);
 notifyForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const f = notifyForm.elements;
-  const body = { text: f.text.value, color: hex(f.color.value), icon: f.icon.value || null };
+  const body = { text: f.text.value, color: hex(f.color.value), icon: f.icon.value || null, effect: f.effect.value };
   if (f.seconds.value) body.seconds = Number(f.seconds.value);
   try {
     const r = await api("POST", "/api/notify", body);
@@ -198,6 +198,7 @@ function openPageDialog(page) {
   f.template.value = page.template || "";
   f.color.value = toColorInput(page.color || "ffffff");
   f.icon.value = page.icon || "";
+  f.effect.value = page.effect || "scroll";
   $("#page-dialog-title").textContent = (page.id ? "Edit: " : "New page: ") + TYPE_NAMES[page.type];
   $$("[data-for]", pageForm).forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(page.type); });
   const v = (window.haValues || {})[page.id];
@@ -209,7 +210,7 @@ function openPageDialog(page) {
 
 const updatePagePreview = debounce(() => {
   const f = pageForm.elements;
-  if (f.type.value === "text") $("#page-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value);
+  if (f.type.value === "text") $("#page-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value, f.effect.value);
 }, 250);
 pageForm.addEventListener("input", updatePagePreview);
 
@@ -217,7 +218,8 @@ pageForm.addEventListener("submit", async (ev) => {
   if (ev.submitter && ev.submitter.value !== "save") return;
   ev.preventDefault();
   const f = pageForm.elements;
-  const body = { type: f.type.value, name: f.name.value, color: hex(f.color.value), icon: f.icon.value || null };
+  const body = { type: f.type.value, name: f.name.value, color: hex(f.color.value), icon: f.icon.value || null,
+                 effect: f.effect.value };
   if (body.type === "text") body.text = f.text.value;
   if (body.type === "ha") body.template = f.template.value;
   try {

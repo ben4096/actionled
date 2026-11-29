@@ -135,3 +135,38 @@ def test_page_validation():
     with pytest.raises(ValueError):
         normalize_page({"type": "nope"})
     assert normalize_page({"type": "clock"})["enabled"] is True
+
+
+def test_night_mode_phases():
+    from actionled.schedule import phase_at
+    s = Settings()
+    sunset = datetime(2026, 11, 29, 16, 56)
+    assert phase_at(datetime(2026, 11, 29, 12, 0), s, sunset) is None  # schedule off
+    s.schedule_enabled = True
+    at = lambda h, m=0: phase_at(datetime(2026, 11, 29, h, m), s, sunset)
+    assert at(12) == "day" and at(16, 50) == "day"
+    assert at(17) == "evening" and at(22, 59) == "evening"
+    assert at(23) == "night" and at(2) == "night" and at(6, 59) == "night"
+    assert at(7) == "day"
+    s.off_at = ""  # never off: dimmed until morning
+    assert at(2) == "evening" and at(7) == "day"
+    s.dim_at, s.off_at = "20:30", "00:30"  # off after midnight
+    assert at(21) == "evening" and at(0, 15) == "evening" and at(0, 45) == "night"
+
+
+def test_time_settings_are_checked():
+    s = Settings()
+    s.update({"dim_at": "sunset", "off_at": "", "on_at": "6:45"})
+    with pytest.raises(ValueError):
+        s.update({"on_at": "morning"})
+    with pytest.raises(ValueError):
+        normalize_page({"type": "text", "text": "x", "effect": "fireworks"})
+
+
+def test_panel_effects():
+    r = Renderer(Settings())
+    frame = r.text("Hi", "ff0000", "tree", effect="snow")
+    assert frame.kind == "text" and frame.data[4] == 7  # short text still goes native for the effect
+    assert r.text("Hi", "ff0000").kind == "png"  # no effect: a plain still frame
+    with pytest.raises(ValueError):
+        r.text("Hi", effect="sparkles")

@@ -25,6 +25,7 @@ STATIC = Path(__file__).parent / "static"
 EDITABLE = {
     "panel_address", "chunk_size", "fast_write", "brightness_mode", "power_mode",
     "native_scroll", "native_speed",
+    "schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at",
     "page_seconds", "notify_seconds", "clock_color", "date_color",
     "latitude", "longitude", "font_size", "clock_size", "scroll_step", "scroll_ms",
     "ha_event",
@@ -83,7 +84,8 @@ def make_app(settings: Settings, display: Display) -> web.Application:
     async def render(request):
         q = request.query
         try:
-            frame = display.renderer.text(q.get("text", ""), q.get("color") or "ffffff", q.get("icon") or None)
+            frame = display.renderer.text(q.get("text", ""), q.get("color") or "ffffff", q.get("icon") or None,
+                                          effect=q.get("effect") or None)
         except ValueError as error:
             return _error(str(error))
         return web.Response(body=frame.image, content_type=frame.mime,

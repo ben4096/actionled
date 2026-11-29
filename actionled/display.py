@@ -7,6 +7,7 @@ import logging
 import time
 from collections import deque
 from dataclasses import dataclass
+from datetime import datetime
 
 import aiohttp
 
@@ -14,6 +15,7 @@ from .ha import HomeAssistant
 from .icons import weather_icon
 from .panel import Panel, PanelError
 from .render import Frame, Renderer
+from .schedule import EVENING, NIGHT, phase_at
 from .settings import Settings
 from .sources import Weather
 
@@ -45,6 +47,9 @@ class Display:
         self._index = 0
         self._wake = asyncio.Event()
         self._blanked = False
+        self.phase: str | None = None  # night mode: day / evening / night, None when off
+        self.level = settings.brightness  # brightness in force now (day or evening value)
+        self.renderer.configure(settings, self.level)
         self.sync_ha_templates()
         self._sync_panel_commands()
 
@@ -57,17 +62,19 @@ class Display:
     def _sync_panel_commands(self) -> None:
         """Brightness the panel gets back after every reconnection (panel mode only)."""
         s = self.settings
-        level = s.brightness if s.brightness_mode == "panel" else 100
+        level = self.level if s.brightness_mode == "panel" else 100
         self.panel.after_connect = [Panel.brightness_command(level)]
 
     def settings_changed(self, changed: list[str] | None = None) -> None:
         s = self.settings
-        self.renderer.configure(s)
+        self.renderer.configure(s, self.level)
         self.panel.configure(s.panel_address, s.chunk_size, s.fast_write)
         self.weather = Weather(s.latitude, s.longitude)
         self.ha.set_event_type(s.ha_event)
         self.sync_ha_templates()
         self._sync_panel_commands()
+        if changed and {"schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at"} & set(changed):
+            self.phase = "recheck"  # re-apply the night mode on the next loop turn
         if changed and "brightness_mode" in changed:
             asyncio.get_running_loop().create_task(self._apply_brightness())
         self._last_sent = None  # re-render the current page with the new look
@@ -78,22 +85,57 @@ class Display:
     async def _apply_brightness(self) -> None:
         s = self.settings
         try:
-            await self.panel.set_brightness(s.brightness if s.brightness_mode == "panel" else 100)
+            await self.panel.set_brightness(self.level if s.brightness_mode == "panel" else 100)
         except PanelError as error:
             self.last_error = str(error)
             log.warning("brightness not applied: %s", error)
 
-    async def set_brightness(self, level: int) -> None:
-        s = self.settings
-        s.brightness = max(0, min(100, int(level)))
-        s.save()
+    async def _set_level(self, level: int) -> None:
+        self.level = max(0, min(100, int(level)))
         self._sync_panel_commands()
-        if s.brightness_mode == "panel":
+        if self.settings.brightness_mode == "panel":
             await self._apply_brightness()
         else:
-            self.renderer.configure(s)
+            self.renderer.configure(self.settings, self.level)
             self._last_sent = None
             self._wake.set()
+
+    async def set_brightness(self, level: int) -> None:
+        """Manual change: applies now and is kept as the day (or, in the evening, the night) brightness."""
+        s = self.settings
+        level = max(0, min(100, int(level)))
+        if self.phase == EVENING:
+            s.night_brightness = level
+        else:
+            s.brightness = level
+        s.save()
+        await self._set_level(level)
+
+    async def _apply_schedule(self) -> None:
+        """Night mode acts only when the part of the day changes, so manual changes hold until then."""
+        s = self.settings
+        if s.schedule_enabled and s.dim_at == "sunset":
+            await self.weather.current(self.http)  # cached; brings today's sunset
+        phase = phase_at(datetime.now(), s, self.weather.sunset)
+        if phase == self.phase:
+            return
+        try:
+            if phase is None:
+                await self._set_level(s.brightness)  # schedule switched off: back to the day setting
+                if self.phase == NIGHT and not s.screen_on:
+                    await self.set_screen(True)
+            elif phase == NIGHT:
+                if s.screen_on:
+                    await self.set_screen(False)
+            else:
+                if not s.screen_on:
+                    await self.set_screen(True)
+                await self._set_level(s.night_brightness if phase == EVENING else s.brightness)
+        except PanelError as error:
+            log.warning("night mode: %s not applied yet (%s)", phase, error)
+            return  # retried on the next loop turn
+        log.info("night mode: %s -> %s", self.phase, phase)
+        self.phase = phase
 
     async def set_screen(self, on: bool) -> None:
         s = self.settings
@@ -125,7 +167,7 @@ class Display:
         if not text:
             raise ValueError("'text' is required")
         frame = self.renderer.text(text, data.get("color") or "ffffff", data.get("icon") or None,
-                                   data.get("bg") or "000000")
+                                   data.get("bg") or "000000", data.get("effect") or None)
         seconds = data.get("seconds")
         self.notify(frame, f"message: {text[:40]}", float(seconds) if seconds else None)
         return frame
@@ -160,12 +202,14 @@ class Display:
             color = "6ab4ff" if temp < 5 else "ffffff" if temp < 25 else "ff8c3c"
             return self.renderer.text(f"{round(temp)}°C", color, weather_icon(code))
         if kind == "text":
-            return self.renderer.text(page["text"], page.get("color", "ffffff"), page.get("icon"))
+            return self.renderer.text(page["text"], page.get("color", "ffffff"), page.get("icon"),
+                                      effect=page.get("effect"))
         if kind == "ha":
             text = self.ha.values.get(page["id"], "")
             if not text:
                 return None  # not rendered yet, or the template chose to show nothing
-            return self.renderer.text(text, page.get("color", "ffffff"), page.get("icon"))
+            return self.renderer.text(text, page.get("color", "ffffff"), page.get("icon"),
+                                      effect=page.get("effect"))
         return None
 
     @staticmethod
@@ -215,13 +259,14 @@ class Display:
             if await self._show("screen off", black):
                 self._blanked = True
         self.current = "screen off"
-        await self._sleep(3600)
+        await self._sleep(60)  # wake up to follow the night mode
 
     async def run(self) -> None:
         failures = 0
         empty = 0
         while True:
             self._wake.clear()
+            await self._apply_schedule()
             if not self.settings.screen_on:
                 await self._screen_off()
                 continue
@@ -283,7 +328,8 @@ class Display:
             },
             "screen": {
                 "on": self.settings.screen_on,
-                "brightness": self.settings.brightness,
+                "brightness": self.level,
+                "phase": self.phase,
                 "brightness_mode": self.settings.brightness_mode,
                 "power_mode": self.settings.power_mode,
             },

@@ -237,6 +237,37 @@ ICONS.update({
     ],
 })
 
+ICONS.update({
+    "tree": [
+        ".....YY.....",
+        "....YYYY....",
+        ".....gg.....",
+        "....gggg....",
+        "...gggggg...",
+        "....gRgg....",
+        "...gggggg...",
+        "..gggggRgg..",
+        ".gggggggggg.",
+        "gggRggggggRg",
+        ".....OO.....",
+        ".....OO.....",
+    ],
+    "gift": [
+        "...YY..YY...",
+        "....YYYY....",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "YYYYYYYYYYYY",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "RRRRRYYRRRRR",
+        "............",
+    ],
+})
+
 ICON_SIZE = 12
 
 
