@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" align="right" alt="">
+
 # actionLED
 
 Turn a cheap Bluetooth LED panel into a home information display.

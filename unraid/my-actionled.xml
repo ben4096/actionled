@@ -21,7 +21,7 @@
   <Category>HomeAutomation: Tools:</Category>
   <WebUI>http://[IP]:8770/</WebUI>
   <TemplateURL/>
-  <Icon/>
+  <Icon>https://raw.githubusercontent.com/ben4096/actionled/main/docs/icon.png</Icon>
   <ExtraParams>--cap-add=NET_ADMIN --cap-add=NET_RAW</ExtraParams>
   <PostArgs/>
   <CPUset/>

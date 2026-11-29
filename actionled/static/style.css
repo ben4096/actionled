@@ -21,6 +21,7 @@ header {
 }
 h1 { margin: 0; font-size: 22px; letter-spacing: .5px; }
 h1 span { color: var(--accent); }
+.logo { width: 28px; height: 28px; vertical-align: -6px; margin-right: 10px; }
 h2 { margin: 0 0 12px; font-size: 16px; }
 h3 { margin: 0 0 12px; }
 main {
