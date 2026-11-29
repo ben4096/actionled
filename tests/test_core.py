@@ -165,8 +165,13 @@ def test_time_settings_are_checked():
 
 def test_panel_effects():
     r = Renderer(Settings())
-    frame = r.text("Hi", "ff0000", "tree", effect="snow")
-    assert frame.kind == "text" and frame.data[4] == 7  # short text still goes native for the effect
+    frame = r.text("Hi", "ff0000", "tree", effect="blink")
+    assert frame.kind == "text" and frame.data[4] == 5  # short text still goes native for the effect
+    snow = r.text("Ho ho ho!", "ff0000", effect="christmas")  # drawn here: a looping GIF
+    img = Image.open(BytesIO(snow.data))
+    assert snow.kind == "gif" and img.is_animated and img.n_frames == 40
+    long_snow = r.text("Merry Christmas and a happy new year", "ff0000", "tree", effect="snow")
+    assert long_snow.kind == "gif" and long_snow.seconds > 3
     assert r.text("Hi", "ff0000").kind == "png"  # no effect: a plain still frame
     with pytest.raises(ValueError):
         r.text("Hi", effect="sparkles")

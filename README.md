@@ -13,7 +13,8 @@ as a small Docker container (made for Unraid) and shows, in turn:
 - **Home Assistant** pages: any Jinja template, updated live (`{{ states('sensor.living_room_temperature') }}°C`);
 - **alerts** that cut in: from Home Assistant automations, from the web page, or from any script
   through the HTTP API;
-- the panel's own effects for any page or alert: scroll, snow, blink, breathe, laser;
+- effects for any page or alert: falling snow and a red-and-green Christmas mode (drawn by
+  actionLED), and the panel's own blink, breathe, laser;
 - a **night mode**: dimmed from sunset (or a set time), screen off at night, back on in the morning.
 
 Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the panel as a PNG, or as
@@ -89,7 +90,9 @@ Icons: `alert`, `bell`, `check`, `cloud`, `door`, `fog`, `gift`, `heart`, `info`
 `printer`, `rain`, `snow`, `storm`, `sun`, `thermometer`, `tree`, `washer`.
 
 Effects (`"effect"` in `/api/notify`, or per page): `scroll` (default: only when the text is too long),
-`snow`, `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. They are played by the panel itself.
+`snow` (text over falling snow), `christmas` (the same, letters alternately red and green), and the
+panel's own `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. Use pure colours (`ff0000`, not
+`ff4040`): on these LEDs a red with some green and blue in it looks pink.
 
 ## The protocol
 
