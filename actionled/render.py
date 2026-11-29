@@ -45,7 +45,7 @@ class Frame:
 
 GLYPH_W, GLYPH_H = 8, 10
 MAX_GLYPHS = 255
-NATIVE_PX_PER_S = 30  # rough panel scroll speed at speed 80, used only to time notifications
+NATIVE_PX_PER_S_PER_SPEED = 0.5  # rough panel scroll rate per speed unit, used only to time notifications
 
 
 def encode_text_record(tiles: list[tuple[tuple, tuple, bytes]], effect: int = 1, speed: int = 80) -> bytes:
@@ -214,7 +214,8 @@ class Renderer:
         tiles = tiles[:MAX_GLYPHS]
         record = encode_text_record(tiles, effect=1, speed=self.native_speed)
         width = len(tiles) * GLYPH_W
-        return Frame("text", record, (width + self.w) / NATIVE_PX_PER_S, self._native_preview(segments, bgc))
+        px_per_s = max(5.0, self.native_speed * NATIVE_PX_PER_S_PER_SPEED)
+        return Frame("text", record, (width + self.w) / px_per_s, self._native_preview(segments, bgc, px_per_s))
 
     def _text_strip(self, text: str) -> Image.Image:
         f = self.glyph_font
@@ -247,7 +248,7 @@ class Renderer:
         out.paste(src, ((14 - src.width) // 2, (GLYPH_H - src.height) // 2))
         return main, out
 
-    def _native_preview(self, segments: list[tuple[tuple, Image.Image]], bgc: tuple) -> bytes:
+    def _native_preview(self, segments: list[tuple[tuple, Image.Image]], bgc: tuple, px_per_s: float) -> bytes:
         """What the panel should show, as a GIF for the web page (glyphs drawn rows 3-12)."""
         width = sum(img.width for _, img in segments)
         strip = Image.new("RGB", (width, self.h), bgc)
@@ -261,7 +262,7 @@ class Renderer:
             frame.paste(strip, (-offset, 0))
             frame.paste(strip, (width - offset, 0))
             frames.append(frame)
-        return self._gif_raw(frames, int(2000 / NATIVE_PX_PER_S), strip)
+        return self._gif_raw(frames, max(20, int(2000 / px_per_s)), strip)
 
     def blank(self) -> Frame:
         img, _ = self._canvas((0, 0, 0))

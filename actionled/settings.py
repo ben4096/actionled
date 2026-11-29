@@ -52,8 +52,8 @@ class Settings:
     power_mode: str = "panel"
     # long text: let the panel scroll it itself (tiny upload) instead of sending a GIF
     native_scroll: bool = True
-    native_speed: int = 80
-    native_font_size: int = 9
+    native_speed: int = 40  # 80 scrolls too fast to read comfortably
+    native_font_size: int = 11  # the largest DejaVu Bold size whose descenders fit the 10-row glyphs
     # carousel
     page_seconds: float = 10.0
     notify_seconds: float = 15.0
