@@ -24,7 +24,7 @@ STATIC = Path(__file__).parent / "static"
 # Settings the web page may change. HA's URL and token are deliberately absent.
 EDITABLE = {
     "panel_address", "chunk_size", "fast_write", "brightness_mode", "power_mode",
-    "native_scroll", "native_speed", "native_font_size",
+    "native_scroll", "native_speed",
     "page_seconds", "notify_seconds", "clock_color", "date_color",
     "latitude", "longitude", "font_size", "clock_size", "scroll_step", "scroll_ms",
     "ha_event",

@@ -43,20 +43,25 @@ class Frame:
         return self.preview if self.preview is not None else self.data
 
 
-GLYPH_W, GLYPH_H = 8, 10
+GLYPH_W, GLYPH_H = 8, 16
 MAX_GLYPHS = 255
 NATIVE_PX_PER_S_PER_SPEED = 0.5  # rough panel scroll rate per speed unit, used only to time notifications
 
 
-def encode_text_record(tiles: list[tuple[tuple, tuple, bytes]], effect: int = 1, speed: int = 80) -> bytes:
-    """Native text record: per 8x10 tile its colour, background and 10 row bytes (bit 0 = left)."""
+def encode_text_record(tiles: list[tuple[tuple, bytes]], effect: int = 1, speed: int = 80) -> bytes:
+    """Native text record (iPixel layout), checked on the ACT1025.
+
+    n, `00 01 01`, effect, speed, rainbow `00`, default colour, background `00 00 00 00`
+    (none), then per glyph: opcode `00` (8 px wide, 16 rows), its colour, 16 row bytes
+    with bit 0 = leftmost pixel. Bk-Light-AppBypass sends the same bytes but reads them
+    as 8x10 glyphs padded with three empty rows above and below; using all 16 rows
+    centres the text like the still frames.
+    """
     n = len(tiles)
-    fg0, bg0, glyph0 = tiles[0]
     body = bytearray([n & 0xFF, 0x00, 0x01, 0x01, effect & 0xFF, max(0, min(100, speed)), 0x00])
-    body += bytes(fg0) + bytes(bg0) + b"\x00\x00" + bytes(fg0) + bytes(bg0)
-    body += glyph0 + b"\x00" * (4 if n > 1 else 3)
-    for i, (fg, bg, glyph) in enumerate(tiles[1:], start=1):
-        body += bytes(fg) + bytes(bg) + glyph + b"\x00" * (4 if i < n - 1 else 3)
+    body += bytes(tiles[0][0]) + b"\x00\x00\x00\x00"
+    for color, glyph in tiles:
+        body += b"\x00" + bytes(color) + glyph
     return bytes(body)
 
 
@@ -108,7 +113,6 @@ class Renderer:
         self.date_color = s.date_color
         self.native = s.native_scroll
         self.native_speed = s.native_speed
-        self.glyph_font = _load_font(s.font, TEXT_FONTS, s.native_font_size)
         # software dimming applies only when the panel's own brightness command is not used
         self.dim = max(0, min(100, s.brightness)) / 100 if s.brightness_mode == "software" else 1.0
 
@@ -198,10 +202,12 @@ class Renderer:
     # ---- native text: the panel scrolls it itself ---------------------------
 
     def native_text(self, text: str, fg: tuple, icon: str | None, bgc: tuple) -> Frame:
-        """Draw the line with a real font, cut it into 8x10 tiles and send them as "glyphs".
+        """Draw the line like a still frame, cut it into 8x16 tiles and send them as "glyphs".
 
         The panel lays its glyphs side by side, so proportional text keeps its natural
-        spacing; each tile carries its own colour, which lets an icon lead the text.
+        spacing and the same size and height as the still frames. Each tile carries its own
+        colour, which lets an icon (in its main colour) lead the text. The panel draws no
+        background colour here: it stays black.
         """
         segments: list[tuple[tuple, Image.Image]] = []
         if icon:
@@ -210,55 +216,46 @@ class Renderer:
         tiles = []
         for color, img in segments:
             for x in range(0, img.width, GLYPH_W):
-                tiles.append((self._c(color), self._c(bgc), _tile_bytes(img, x)))
+                tiles.append((self._c(color), _tile_bytes(img, x)))
         tiles = tiles[:MAX_GLYPHS]
         record = encode_text_record(tiles, effect=1, speed=self.native_speed)
         width = len(tiles) * GLYPH_W
         px_per_s = max(5.0, self.native_speed * NATIVE_PX_PER_S_PER_SPEED)
-        return Frame("text", record, (width + self.w) / px_per_s, self._native_preview(segments, bgc, px_per_s))
+        return Frame("text", record, (width + self.w) / px_per_s, self._native_preview(segments, px_per_s))
 
     def _text_strip(self, text: str) -> Image.Image:
-        f = self.glyph_font
-        top = f.getbbox("H")[1]
-        bottom = f.getbbox("Hgjpqy")[3]
-        y = -top + max(0, (GLYPH_H - (bottom - top)) // 2)
-        width = int(f.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
+        width = int(self.font.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
         width = -(-width // GLYPH_W) * GLYPH_W
         img = Image.new("1", (width, GLYPH_H), 0)
         draw = ImageDraw.Draw(img)
         draw.fontmode = "1"
-        draw.text((1, y), text, font=f, fill=1)
+        draw.text((1, self._text_y()), text, font=self.font, fill=1)
         return img
 
     @staticmethod
     def _icon_mono(name: str) -> tuple[tuple, Image.Image]:
-        """One-colour, 10-pixel-high version of an icon, on two tiles (16 px)."""
+        """One-colour version of an icon, placed as on the still frames, on two tiles (16 px)."""
         rows = ICONS[name]
         lit = [ch for row in rows for ch in row if ch not in ".K"]
         main = PALETTE[max(set(lit), key=lit.count)]
-        src = Image.new("1", (ICON_SIZE, ICON_SIZE), 0)
+        out = Image.new("1", (16, GLYPH_H), 0)
         for j, row in enumerate(rows):
             for i, ch in enumerate(row):
                 if ch not in ".K":
-                    src.putpixel((i, j), 1)
-        src = src.crop(src.getbbox())
-        if src.height > GLYPH_H:
-            src = src.resize((max(1, src.width * GLYPH_H // src.height), GLYPH_H), Image.NEAREST)
-        out = Image.new("1", (16, GLYPH_H), 0)
-        out.paste(src, ((14 - src.width) // 2, (GLYPH_H - src.height) // 2))
+                    out.putpixel((1 + i, 2 + j), 1)
         return main, out
 
-    def _native_preview(self, segments: list[tuple[tuple, Image.Image]], bgc: tuple, px_per_s: float) -> bytes:
-        """What the panel should show, as a GIF for the web page (glyphs drawn rows 3-12)."""
+    def _native_preview(self, segments: list[tuple[tuple, Image.Image]], px_per_s: float) -> bytes:
+        """What the panel should show, as a GIF for the web page."""
         width = sum(img.width for _, img in segments)
-        strip = Image.new("RGB", (width, self.h), bgc)
+        strip = Image.new("RGB", (width, self.h), (0, 0, 0))
         x = 0
         for color, img in segments:
-            strip.paste(Image.new("RGB", img.size, color), (x, 3), img)
+            strip.paste(Image.new("RGB", img.size, color), (x, 0), img)
             x += img.width
         frames = []
         for offset in range(0, width, 2):
-            frame = Image.new("RGB", (self.w, self.h), bgc)
+            frame = Image.new("RGB", (self.w, self.h), (0, 0, 0))
             frame.paste(strip, (-offset, 0))
             frame.paste(strip, (width - offset, 0))
             frames.append(frame)
