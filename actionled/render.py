@@ -52,6 +52,7 @@ class Frame:
 GLYPH_W, GLYPH_H = 8, 16
 MAX_GLYPHS = 255
 NATIVE_PX_PER_S_PER_SPEED = 0.5  # rough panel scroll rate per speed unit, used only to time notifications
+NO_GLYPH = "\U0010fffd"  # private-use code point: draws the font's "missing glyph" box
 
 
 def encode_text_record(tiles: list[tuple[tuple, bytes]], effect: int = 1, speed: int = 80) -> bytes:
@@ -119,6 +120,8 @@ class Renderer:
         self.date_color = s.date_color
         self.native = s.native_scroll
         self.native_speed = s.native_speed
+        self._has_glyph: dict[str, bool] = {}
+        self._notdef = self._glyph_key(NO_GLYPH)
         # software dimming applies only when the panel's own brightness command is not used
         level = s.brightness if brightness is None else brightness
         self.dim = max(0, min(100, level)) / 100 if s.brightness_mode == "software" else 1.0
@@ -130,6 +133,24 @@ class Renderer:
         return img if self.dim >= 1 else img.point(lambda v: int(v * self.dim))
 
     # ---- helpers ----------------------------------------------------------
+
+    def _glyph_key(self, ch: str) -> bytes:
+        img = Image.new("1", (40, 24), 0)
+        ImageDraw.Draw(img).text((4, 2), ch, font=self.font, fill=1)
+        return img.tobytes()
+
+    def drawable(self, text: str) -> str:
+        """One line, without the characters the font has no glyph for (emoji, mostly):
+        they would come out as empty boxes ("📊 Louis" -> "Louis")."""
+        keep = []
+        for ch in str(text):
+            if not (ch.isascii() or ch.isspace()):
+                if ch not in self._has_glyph:
+                    self._has_glyph[ch] = self._glyph_key(ch) != self._notdef
+                if not self._has_glyph[ch]:
+                    continue
+            keep.append(ch)
+        return " ".join("".join(keep).split())
 
     def _canvas(self, bg) -> tuple[Image.Image, ImageDraw.ImageDraw]:
         img = Image.new("RGB", (self.w, self.h), bg)
@@ -172,7 +193,7 @@ class Renderer:
         if icon and icon not in ICONS:
             raise ValueError(f"unknown icon {icon!r}; choose from: {', '.join(sorted(ICONS))}")
         fg, bgc = parse_color(color), parse_color(bg)
-        text = " ".join(str(text).split())  # one line
+        text = self.drawable(text)
         x0 = ICON_SIZE + 3 if icon else 0
         area = self.w - x0
         y = self._text_y()

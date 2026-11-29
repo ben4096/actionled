@@ -175,5 +175,11 @@ def test_panel_effects():
     long_snow = r.text("Merry Christmas and a happy new year", "ff0000", "tree", effect="snow")
     assert long_snow.kind == "gif" and long_snow.seconds > 3
     assert r.text("Hi", "ff0000").kind == "png"  # no effect: a plain still frame
+
+
+def test_emoji_the_font_lacks_are_dropped():
+    r = Renderer(Settings())
+    assert r.drawable("📊 Louis — nouvelle note\nMathématiques : 15/20") == "Louis — nouvelle note Mathématiques : 15/20"
+    assert r.text("📊 Hi", "ffffff").data == r.text("Hi", "ffffff").data
     with pytest.raises(ValueError):
         r.text("Hi", effect="sparkles")

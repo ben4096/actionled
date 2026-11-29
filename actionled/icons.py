@@ -255,6 +255,23 @@ ICONS.update({
 })
 
 ICONS.update({
+    "school": [  # graduation cap with its tassel
+        "............",
+        ".....CC.....",
+        "...CCCCCC...",
+        ".CCCCCCCCCC.",
+        "CCCCCYCCCCCC",
+        ".CCCCCYCCCC.",
+        "..BCCCCYCCB.",
+        "..BBBBCCYBB.",
+        "..BBBBBBBYB.",
+        "..BBBBBBBYB.",
+        "...BBBBBBYY.",
+        ".........YY.",
+    ],
+})
+
+ICONS.update({
     "tree": [
         ".....YY.....",
         "....YYYY....",
