@@ -94,6 +94,13 @@ Reverse-engineered, checked on a real ACT1025:
   (option `00` for the first, `02` after).
   PNG: kind `02`, tail `00 65`, final ack `05 00 02 00 03`.
   GIF: kind `03`, tail `02 65`, final ack `05 00 03 00 03`.
+- Native text (the panel scrolls it itself): `05 00 12 80 07`, `07 00 08 80 01 00 03`, then a frame
+  with header `00 01 00` and tail `00 65` around an iPixel text record: `n 00 01 01 effect speed 00`,
+  a colour, `00 00 00 00`, then per glyph `00` + colour + 16 row bytes (8×16, bit 0 = left). Ack
+  `05 00 00 01 03`. actionLED draws the whole line with a proportional font and cuts it into 8-pixel
+  tiles, so the scrolling text looks like the still frames. (Bk-Light-AppBypass sends the same bytes
+  but reads the glyphs as 8×10 padded with three empty rows, which puts the text high.)
+- Brightness `05 00 04 80 LL` (0-100), screen `05 00 07 01 00|01`.
 - Frame acks look like `05 00 KK 00 SS`; command replies like `05 00 CC 80 SS` (brightness:
   `05 00 04 80 01`). Telling them apart matters: a late command reply is not a frame ack.
 - The panel acknowledges some frames it does not display (iPixel-style text frames), so only an ack

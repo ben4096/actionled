@@ -75,17 +75,28 @@ def test_settings_roundtrip(tmp_path):
 
 def test_native_text_record_layout():
     from actionled.render import encode_text_record
-    tiles = [((255, 255, 255), (0, 0, 0), bytes(range(10))) for _ in range(5)]
+    tiles = [((0, 255, 128), bytes(range(16))) for _ in range(5)]
     record = encode_text_record(tiles, effect=1, speed=80)
     assert len(record) == 20 * 5 + 14  # same size rule as the reference sender
     assert record[:7] == bytes([5, 0, 1, 1, 1, 80, 0])
-    assert record[7:10] == b"\xff\xff\xff" and record[13:15] == b"\x00\x00"
+    assert record[7:10] == b"\x00\xff\x80" and record[10:14] == b"\x00" * 4
+    assert record[14] == 0 and record[15:18] == b"\x00\xff\x80" and record[18:34] == bytes(range(16))
+
+
+def test_reference_sender_bytes_are_padded_16_row_glyphs():
+    """Bk-Light-AppBypass's 8x10 layout == our 8x16 layout with 3 empty rows above and below."""
+    from actionled.render import encode_text_record
+    fg, g10 = (255, 255, 255), bytes(range(1, 11))
+    ref = bytearray([2, 0, 1, 1, 1, 80, 0]) + bytes(fg) + bytes(3) + b"\x00\x00" + bytes(fg) + bytes(3)
+    ref += g10 + b"\x00" * 4 + bytes(fg) + bytes(3) + g10 + b"\x00" * 3
+    ours = encode_text_record([(fg, bytes(3) + g10 + bytes(3))] * 2)
+    assert ours == bytes(ref)
 
 
 def test_native_text_frame_and_bits():
     from actionled.panel import text_frame
     from actionled.render import _tile_bytes
-    img = Image.new("1", (8, 10), 0)
+    img = Image.new("1", (8, 16), 0)
     img.putpixel((0, 0), 1)  # leftmost pixel -> bit 0
     img.putpixel((7, 1), 1)  # rightmost pixel -> bit 7
     assert _tile_bytes(img, 0)[:2] == bytes([0x01, 0x80])
