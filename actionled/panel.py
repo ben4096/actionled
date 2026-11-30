@@ -24,23 +24,14 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
-from bleak import BleakClient, BleakScanner
-from bleak.exc import BleakError
+from .links import TRANSPORT_ERRORS, PanelError, make_link
 
 log = logging.getLogger(__name__)
-
-WRITE_UUID = "0000fa02-0000-1000-8000-00805f9b34fb"
-NOTIFY_UUID = "0000fa03-0000-1000-8000-00805f9b34fb"
-NAME_PREFIX = "LED_BLE_"
 
 KIND_PNG = 0x02
 KIND_GIF = 0x03
 _TAIL = {KIND_PNG: b"\x00\x65", KIND_GIF: b"\x02\x65"}
 _WINDOW = 12 * 1024
-
-
-class PanelError(RuntimeError):
-    pass
 
 
 def _real_cancel() -> bool:
@@ -72,18 +63,20 @@ TEXT_OPEN = (bytes.fromhex("0500128007"), bytes.fromhex("07000880010003"))
 
 class Panel:
     def __init__(self, address: str = "", chunk_size: int = 244, fast_write: bool = True,
-                 ack_timeout: float = 10.0) -> None:
+                 ack_timeout: float = 10.0, bridge: str = "") -> None:
         # Commands replayed after every (re)connection, e.g. the brightness.
         self.after_connect: list[bytes] = []
         self.address = address
+        self.bridge = bridge  # ESPHome Bluetooth proxy "host[:port]"; empty: local adapter
         self.found_address: str | None = None
+        self.via: str | None = None
         self.chunk_size = chunk_size
         self.fast_write = fast_write
         self.ack_timeout = ack_timeout
         self.device_type: int | None = None
         self.mtu: int | None = None
         self.last_upload: dict | None = None
-        self._client: BleakClient | None = None
+        self._link = None
         self._lock = asyncio.Lock()
         self._notes: asyncio.Queue[bytes] = asyncio.Queue()
 
@@ -91,22 +84,23 @@ class Panel:
 
     @property
     def connected(self) -> bool:
-        return self._client is not None and self._client.is_connected
+        return self._link is not None and self._link.connected
 
-    def configure(self, address: str, chunk_size: int, fast_write: bool) -> None:
-        if address != self.address:
+    def configure(self, address: str, chunk_size: int, fast_write: bool, bridge: str = "") -> None:
+        if address != self.address or bridge != self.bridge:
             self.address = address
+            self.bridge = bridge
             self.found_address = None
-            if self._client is not None:
+            if self._link is not None:
                 asyncio.get_running_loop().create_task(self.close())
         self.chunk_size = chunk_size
         self.fast_write = fast_write
 
-    def _on_notify(self, _char, data: bytearray) -> None:
-        log.debug("notify %s", bytes(data).hex(" "))
-        self._notes.put_nowait(bytes(data))
+    def _on_notify(self, data: bytes) -> None:
+        log.debug("notify %s", data.hex(" "))
+        self._notes.put_nowait(data)
 
-    def _on_disconnect(self, _client) -> None:
+    def _on_disconnect(self) -> None:
         log.info("panel disconnected")
 
     def _drain(self) -> None:
@@ -114,53 +108,31 @@ class Panel:
             self._notes.get_nowait()
 
     async def _drop(self) -> None:
-        client, self._client = self._client, None
-        if client is not None:
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
+        link, self._link = self._link, None
+        if link is not None:
+            await link.close()
         self._drain()
-
-    async def _find(self):
-        if self.address:
-            return await BleakScanner.find_device_by_address(self.address, timeout=15.0)
-        device = await BleakScanner.find_device_by_filter(
-            lambda d, adv: (adv.local_name or d.name or "").startswith(NAME_PREFIX), timeout=15.0
-        )
-        if device is not None:
-            self.found_address = device.address
-            log.info("found panel %s (%s)", device.address, device.name)
-        return device
 
     async def _connect(self) -> None:
         last: BaseException | None = None
         for attempt in range(1, 5):
             try:
-                device = await self._find()
-                if device is None:
-                    raise PanelError("panel not found (off, out of range, or held by the phone app?)")
-                client = BleakClient(device, timeout=20.0, disconnected_callback=self._on_disconnect)
-                await client.connect()
-                self._client = client
-                acquire = getattr(client._backend, "_acquire_mtu", None)  # BlueZ reports 23 until acquired
-                if acquire is not None:
-                    try:
-                        await acquire()
-                    except Exception as error:
-                        log.debug("MTU acquire failed: %s", error)
-                self.mtu = client.mtu_size
-                await client.start_notify(NOTIFY_UUID, self._on_notify)
+                self._link = link = make_link(self.bridge, self.address)
+                self.via = link.via
+                await link.open(self._on_notify, self._on_disconnect)
+                self.mtu = link.mtu
+                if not self.address:
+                    self.found_address = link.address
                 await self._handshake()
-                log.info("connected to %s (device type 0x%02x, MTU %s)",
-                         device.address, self.device_type or 0, self.mtu)
+                log.info("connected to %s through %s (device type 0x%02x, MTU %s)",
+                         link.address, link.via, self.device_type or 0, self.mtu)
                 return
             except asyncio.CancelledError:
                 if _real_cancel():
                     await self._drop()
                     raise
                 last = PanelError("the OS aborted the Bluetooth operation")
-            except (BleakError, OSError, TimeoutError, PanelError) as error:
+            except TRANSPORT_ERRORS as error:
                 last = error
             await self._drop()
             log.warning("connect attempt %d failed: %s", attempt, last)
@@ -170,18 +142,16 @@ class Panel:
     async def _handshake(self) -> None:
         now = datetime.now()
         self._drain()
-        await self._client.write_gatt_char(
-            WRITE_UUID, bytes([8, 0, 1, 0x80, now.hour, now.minute, now.second, 0]), response=False
-        )
+        await self._link.write(bytes([8, 0, 1, 0x80, now.hour, now.minute, now.second, 0]), False)
         info = await self._expect(lambda d: len(d) >= 5 and d[2:4] == b"\x01\x80", 5.0)
         self.device_type = info[4]
-        await self._client.write_gatt_char(WRITE_UUID, bytes.fromhex("04000580"), response=False)
+        await self._link.write(bytes.fromhex("04000580"), False)
         try:
             await self._expect(lambda d: d[2:4] == b"\x05\x80", 3.0)
         except TimeoutError:
             log.debug("no reply to the second handshake step")
         for command in self.after_connect:
-            await self._client.write_gatt_char(WRITE_UUID, command, response=True)
+            await self._link.write(command, True)
             try:  # consume the reply so it cannot be mistaken for a frame ack later
                 reply = await self._expect(lambda d: d[2:4] == command[2:4], 2.0)
                 log.info("after connect: %s -> %s", command.hex(" "), reply.hex(" "))
@@ -213,7 +183,7 @@ class Panel:
         if self.mtu and self.mtu > 23:
             size = min(size, self.mtu - 3)
         for i in range(0, len(data), size):
-            await self._client.write_gatt_char(WRITE_UUID, data[i : i + size], response=not self.fast_write)
+            await self._link.write(data[i : i + size], not self.fast_write)
 
     async def _run(self, op: Callable[[], Awaitable[None]]) -> None:
         """Run op with the lock held; reconnect and retry once on a transport error."""
@@ -229,7 +199,7 @@ class Panel:
                     if _real_cancel():
                         raise
                     error: BaseException = PanelError("the OS aborted the Bluetooth operation")
-                except (BleakError, OSError, TimeoutError, PanelError) as exc:
+                except TRANSPORT_ERRORS as exc:
                     error = exc
                 log.warning("panel operation failed (attempt %d): %r", attempt, error)
                 await self._drop()
@@ -280,7 +250,7 @@ class Panel:
             self._drain()
             start = time.monotonic()
             for command in TEXT_OPEN:
-                await self._client.write_gatt_char(WRITE_UUID, command, response=False)
+                await self._link.write(command, False)
                 await asyncio.sleep(0.06)
             await self._write(frame)
             try:
@@ -298,7 +268,7 @@ class Panel:
     async def _command(self, payload: bytes, label: str) -> None:
         async def op() -> None:
             self._drain()
-            await self._client.write_gatt_char(WRITE_UUID, payload, response=True)
+            await self._link.write(payload, True)
             try:
                 reply = await self._expect(lambda d: d[2:4] == payload[2:4], 1.5)
                 log.info("%s: reply %s", label, reply.hex(" "))

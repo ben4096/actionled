@@ -50,7 +50,8 @@ async function pollStatus() {
     const s = await api("GET", "/api/status");
     const p = s.panel;
     if (s.paused_minutes > 0) setChip($("#chip-panel"), `Bluetooth released (${s.paused_minutes} min)`, "warn");
-    else setChip($("#chip-panel"), p.connected ? "Panel connected" : "Panel disconnected", p.connected ? "ok" : "bad");
+    else setChip($("#chip-panel"), p.connected ? `Panel connected${p.via && p.via !== "local Bluetooth" ? " (" + p.via + ")" : ""}`
+                                               : "Panel disconnected", p.connected ? "ok" : "bad");
     const [label, cls] = HA_STATES[s.ha.state] || [s.ha.state, ""];
     setChip($("#chip-ha"), label, cls);
     $("#showing").textContent = s.showing ? `Showing: ${s.showing}` : "Nothing shown yet";

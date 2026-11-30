@@ -1,3 +1,4 @@
 bleak>=1.0
+aioesphomeapi>=40
 pillow>=11
 aiohttp>=3.11

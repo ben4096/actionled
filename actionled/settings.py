@@ -41,6 +41,7 @@ def default_pages() -> list[dict]:
 class Settings:
     # panel
     panel_address: str = ""  # empty: use the first LED_BLE_* device found
+    bridge: str = ""  # ESPHome Bluetooth proxy "host[:port]" (bridge/); empty: this machine's adapter
     width: int = 64
     height: int = 16
     chunk_size: int = 244
@@ -93,6 +94,8 @@ class Settings:
                 log.error("cannot read %s (%s); using defaults", path, error)
         if os.environ.get("PANEL_ADDRESS"):
             s.panel_address = os.environ["PANEL_ADDRESS"].strip()
+        if os.environ.get("ACTIONLED_BRIDGE"):
+            s.bridge = os.environ["ACTIONLED_BRIDGE"].strip()
         return s
 
     def save(self, path: Path | None = None) -> None:

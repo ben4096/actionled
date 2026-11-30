@@ -24,10 +24,16 @@ an animated GIF that the panel plays itself when the text is too long to fit.
 
 ## Requirements
 
-- A Bluetooth LE adapter on the Docker host. On Unraid it must not be passed through to a VM.
+One way to reach the panel over Bluetooth:
+
+- **A Bluetooth bridge** (recommended): a small ESP32 board flashed as an ESPHome Bluetooth proxy,
+  plugged in near the panel. actionLED talks to it over Wi-Fi, so the server needs no Bluetooth
+  and the signal is strong. See [`bridge/`](bridge/README.md). Set its address in the web page
+  (Settings → Panel → Bluetooth bridge) or with `ACTIONLED_BRIDGE`.
+- **Or a Bluetooth LE adapter on the Docker host.** On Unraid it must not be passed through to a VM.
   The stock Unraid kernel has the drivers and Realtek firmware (RTL8761B dongles work).
-- Host networking: Linux Bluetooth sockets only exist in the host network namespace. The container
-  runs its own BlueZ and D-Bus, so the host needs nothing else.
+  This needs host networking: Linux Bluetooth sockets only exist in the host network namespace.
+  The container runs its own BlueZ and D-Bus, so the host needs nothing else.
 
 ## Install on Unraid
 

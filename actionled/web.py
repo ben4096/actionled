@@ -23,7 +23,7 @@ STATIC = Path(__file__).parent / "static"
 
 # Settings the web page may change. HA's URL and token are deliberately absent.
 EDITABLE = {
-    "panel_address", "chunk_size", "fast_write", "brightness_mode", "power_mode",
+    "panel_address", "bridge", "chunk_size", "fast_write", "brightness_mode", "power_mode",
     "native_scroll", "native_speed",
     "schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at",
     "page_seconds", "notify_seconds", "clock_color", "date_color",
@@ -223,7 +223,7 @@ async def serve() -> None:
     settings = Settings.load()
     host = os.environ.get("ACTIONLED_HOST", "0.0.0.0")
     port = int(os.environ.get("ACTIONLED_PORT", "8770"))
-    panel = Panel(settings.panel_address, settings.chunk_size, settings.fast_write)
+    panel = Panel(settings.panel_address, settings.chunk_size, settings.fast_write, bridge=settings.bridge)
     renderer = Renderer(settings)
     async with aiohttp.ClientSession() as http:
         holder: dict[str, Display] = {}
