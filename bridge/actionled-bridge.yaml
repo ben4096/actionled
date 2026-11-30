@@ -1,0 +1,54 @@
+# actionLED Bluetooth bridge: an ESPHome Bluetooth proxy on an M5Stack Atom Lite
+# (original ESP32), placed near the LED panel. actionLED connects to it over the
+# ESPHome native API (port 6053) and reaches the panel through it, so the server
+# needs no Bluetooth adapter of its own.
+#
+# Build and flash over USB (see bridge/README.md):
+#   esphome run bridge/actionled-bridge.yaml --device COM3
+#
+# There is no Wi-Fi network in this file: the name and password are typed into
+# the device over USB with bridge/improv_wifi.py, and stay in its flash only.
+#
+# Do NOT add this device to Home Assistant: a Bluetooth proxy serves one API
+# client at a time, and HA would take it away from actionLED. mDNS is off so
+# that HA does not offer it.
+
+esphome:
+  name: actionled-bridge
+  friendly_name: actionLED bridge
+
+esp32:
+  board: m5stack-atom
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  # Without a client for a while the device must not reboot: actionLED may be
+  # stopped or updating.
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+wifi:
+  # The network is set over USB (Improv serial); see the header.
+  power_save_mode: light
+
+improv_serial:
+
+mdns:
+  disabled: true
+
+esp32_ble_tracker:
+  scan_parameters:
+    # Active, because the panel may give its name (LED_BLE_...) only in its
+    # scan response. Short window: the radio is shared with the panel
+    # connection and Wi-Fi.
+    active: true
+    interval: 320ms
+    window: 30ms
+
+bluetooth_proxy:
+  active: true

@@ -74,7 +74,7 @@ class Display:
     def settings_changed(self, changed: list[str] | None = None) -> None:
         s = self.settings
         self.renderer.configure(s, self.level)
-        self.panel.configure(s.panel_address, s.chunk_size, s.fast_write)
+        self.panel.configure(s.panel_address, s.chunk_size, s.fast_write, s.bridge)
         self.weather = Weather(s.latitude, s.longitude)
         self.ha.set_event_type(s.ha_event)
         self.sync_ha_templates()
@@ -344,6 +344,7 @@ class Display:
             "panel": {
                 "connected": self.panel.connected,
                 "address": self.panel.address or self.panel.found_address,
+                "via": self.panel.via,
                 "device_type": self.panel.device_type,
                 "mtu": self.panel.mtu,
                 "last_upload": self.panel.last_upload,

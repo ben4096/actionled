@@ -218,3 +218,16 @@ def test_emoji_the_font_lacks_are_dropped():
     assert r.text("📊 Hi", "ffffff").data == r.text("Hi", "ffffff").data
     with pytest.raises(ValueError):
         r.text("Hi", effect="sparkles")
+
+
+def test_bridge_link_helpers():
+    from actionled.links import BridgeLink, LocalLink, int_to_mac, local_name, mac_to_int, make_link
+
+    assert int_to_mac(mac_to_int("07:c0:1c:03:99:2e")) == "07:C0:1C:03:99:2E"
+    adv = bytes([2, 0x01, 0x06]) + bytes([17, 0x09]) + b"LED_BLE_1C03992E" + bytes([3, 0xFF, 0x54, 0x52])
+    assert local_name(adv) == "LED_BLE_1C03992E"
+    assert local_name(bytes([3, 0xFF, 0x54, 0x52])) == ""
+    link = make_link("192.168.1.213", "")
+    assert isinstance(link, BridgeLink) and (link.host, link.port) == ("192.168.1.213", 6053)
+    assert make_link("bridge.lan:7000", "").port == 7000
+    assert isinstance(make_link("  ", ""), LocalLink)
