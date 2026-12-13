@@ -119,17 +119,19 @@ text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 | 1 to 30 December | `santa`, `express`, `living-room`, `magic`, `baubles`, `lights`, `snowball`, `northern`, `present` |
 | 31 December | `paris`, `champagne`, `sparkler`; at 23:59:50, `midnight-<year>` |
 | 1 January | `jackpot-<year>` and the three above |
+| 31 October | `manor`, `pumpkins`, `eyes`, `potion`, `skeletons` |
 | First day of each season | `spring`, `summer`, `autumn`, `winter` (the dates are computed) |
 | Birthdays | `<name>-party`, `<name>-cake-<age>`, `<name>-balloons-<age>` |
 
 ![New Year](docs/newyear.gif)
 ![The first day of each season](docs/seasons.gif)
+![Halloween](docs/halloween.gif)
 
 Three ways to use them:
 
 - an "Animation" page in the carousel, with one film or `surprise`: the films of the current season in turn,
   every 10 minutes by default. On feast days (24, 25, 26 and 31 December,
-  1 January, birthdays) there is one in every round, and the films of the day come back one time in two. Out of season, the page is skipped;
+  1 January, 31 October, birthdays, family days) there is one in every round, and the films of the day come back one time in two. Out of season, the page is skipped;
 - `{"effect": "santa"}` as an alert: the film alone (`"season"`: the star film of the season, whatever it is);
 - the same with a `text`: a few seconds of the film, dimmed, behind the text, which is shown a few words at a
   time when it is too wide (a very long one falls back to plain scrolling).
@@ -143,7 +145,8 @@ films there and its dates to `THEMES` in [`actionled/scenes.py`](actionled/scene
 
 **New Year's Eve.** The screen stays on until 00:30 (a setting). The panel plays a film once it has all of it: the
 countdown is sent early, its last part is held back, and zero falls on midnight within half a second or so.
-The films that show the year exist up to 2030 (`YEARS` in `films/make.py`).
+The films that show the year exist up to 2030 (`YEARS` in `films/make.py`). After that the countdown ends on
+HAPPY NEW YEAR, without the year, and `jackpot` is left out.
 
 **Birthdays.** Names and dates stay out of the image and of this repository. Write `birthdays.json`:
 
@@ -151,8 +154,18 @@ The films that show the year exist up to 2030 (`YEARS` in `films/make.py`).
 [{"name": "Alex", "date": "2015-05-04", "color": "2090ff"}]
 ```
 
-then `python films/birthday.py birthdays.json films 5` renders the films of the next five birthdays. Put both
+then `python films/birthday.py birthdays.json films 20` renders the films of the next twenty birthdays. After that only
+`<name>-party`, which has no age, is left. Put both
 the json and the `films` folder in the data folder (`/config`), and restart.
+
+**Family days.** For a wedding anniversary, or any other private day, put your own 64x16 GIFs in `films/family/` in the data
+folder, each `<name>.gif` with a `<name>.screen.gif` for the web page (the same picture will do), and write `family.json` beside `birthdays.json`:
+
+```json
+[{"date": "08-14", "since": 2001, "films": ["years-{years}", "rings", "waltz"]}]
+```
+
+They play every year on that day. With `since` (optional), `{years}` is the number of years: `years-26` in 2027. If it is also a birthday, the films of both take turns.
 
 ## The protocol
 

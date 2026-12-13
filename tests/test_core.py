@@ -6,13 +6,13 @@ from datetime import date, datetime, timedelta
 from io import BytesIO
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from actionled.almanac import season_start, season_starting
 from actionled.display import Display, Notice
 from actionled.panel import KIND_GIF, KIND_PNG, LATENCY, Panel, frame_bytes
 from actionled.render import Renderer, parse_color
-from actionled.scenes import PEOPLE, SCENES, listed_on, load_people, programme, scenes_on, star_on, stars_on, theme_on
+from actionled.scenes import PEOPLE, SCENES, countdown_on, listed_on, load_people, programme, scenes_on, star_on, stars_on, theme_on
 from actionled.schedule import EVENING, NIGHT, phase_at
 from actionled.settings import Settings, normalize_page
 
@@ -246,7 +246,9 @@ def test_films_are_sent_as_they_are(name):
     frame = Renderer(Settings()).text("", effect=name)
     img = Image.open(BytesIO(frame.data))
     assert frame.kind == "gif" and frame.data == film.data and frame.preview == film.screen
-    assert img.size == (64, 16) and img.n_frames == film.frames and img.info["loop"] == 0
+    assert img.size == (64, 16) and img.info["loop"] == 0
+    shown = sum(f.info["duration"] for f in ImageSequence.Iterator(img)) / 1000
+    assert film.ms == 50 and frame.seconds == pytest.approx(shown) and len(film.pictures()) == film.frames
     assert 8 < frame.seconds < 32 and len(frame.data) < 356_000  # 356 KB is the most the panel was seen to take
 
 
@@ -432,6 +434,38 @@ def test_birthdays_come_from_the_data_folder(tmp_path):
         load_people(tmp_path / "nothing")
 
 
+def test_family_days(tmp_path):
+    for theme, names in (("birthday", ("zoe-party", "zoe-cake-7")), ("family", ("rings", "waltz", "santa", "years-9", "years-10"))):
+        folder = tmp_path / "films" / theme
+        folder.mkdir(parents=True)
+        for name in names:
+            for suffix in (".gif", ".screen.gif"):
+                (folder / (name + suffix)).write_bytes(SCENES["magic"].data)
+    (tmp_path / "birthdays.json").write_text('[{"name": "Zoé", "date": "2020-08-14"}]', encoding="utf-8")
+    (tmp_path / "family.json").write_text(
+        '[{"date": "08-14", "films": ["rings", "waltz", "lost"]}, {"date": "02-29", "films": ["waltz"]}]', encoding="utf-8")
+    try:
+        load_people(tmp_path)
+        both = date(2027, 8, 14)
+        assert programme(both) == ["zoe-party", "rings", "zoe-cake-7", "waltz"] and star_on(both) == "zoe-party"
+        assert programme(date(2019, 8, 14)) == ["rings", "waltz"] and star_on(date(2019, 8, 14)) == "rings"
+        assert stars_on(date(2019, 8, 14))[1] and programme(date(2028, 2, 29)) == ["waltz"]
+        assert programme(date(2027, 8, 15)) == [] and "rings" in listed_on(date(2027, 1, 5))
+        (tmp_path / "family.json").write_text(
+            '[{"date": "08-14", "since": 2018, "films": ["years-{years}", "waltz"]}]', encoding="utf-8")
+        load_people(tmp_path)
+        assert programme(both) == ["zoe-party", "years-9", "zoe-cake-7", "waltz"]
+        assert programme(date(2017, 8, 14)) == [] and programme(date(2030, 8, 14))[1] == "waltz"  # no years-12
+        assert {"years-9", "years-10", "rings"} & set(listed_on(both)) == {"years-9", "rings"}
+        assert {"years-9", "years-10"} & set(listed_on(date(2027, 8, 15))) == {"years-10"}
+        assert SCENES["santa"].theme == "christmas"  # a private film does not take the place of another
+        (tmp_path / "family.json").write_text('[{"date": "13-45", "films": []}]', encoding="utf-8")
+        load_people(tmp_path)
+        assert programme(both) == ["zoe-party", "zoe-cake-7"] and "rings" not in SCENES  # birthdays still work
+    finally:
+        load_people(tmp_path / "nothing")
+
+
 def test_the_screen_stays_on_for_new_year():
     s = Settings(schedule_enabled=True)
     phase = lambda *when: phase_at(datetime(*when), s, None)  # noqa: E731
@@ -524,3 +558,18 @@ def test_the_countdown_ends_at_midnight(monkeypatch, message):
         task.cancel()
 
     asyncio.run(asyncio.wait_for(go(), 40))
+
+
+def test_halloween():
+    films = ["manor", "pumpkins", "eyes", "potion", "skeletons"]
+    assert programme(date(2027, 10, 31)) == films and stars_on(date(2027, 10, 31))[1]
+    assert programme(date(2027, 10, 30)) == programme(date(2027, 11, 1)) == []
+
+
+def test_no_film_for_the_year():
+    assert countdown_on(date(2026, 12, 31)).name == "midnight-2027" and "midnight" not in listed_on(date(2026, 12, 31))
+    late = date(2050, 12, 31)
+    assert countdown_on(late).name == "midnight" and "midnight" in listed_on(late)
+    assert countdown_on(date(2050, 12, 30)) is None
+    assert "midnight" not in programme(late)  # a countdown out of time would be a lie
+    assert programme(date(2051, 1, 1)) == ["sparkler", "paris", "champagne"]

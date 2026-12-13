@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import logging
 import random
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
+from itertools import zip_longest
 from pathlib import Path
 
 from PIL import Image, ImageSequence
@@ -24,7 +26,8 @@ log = logging.getLogger(__name__)
 
 FILMS = Path(__file__).parent / "films"
 Day = tuple[int, int]  # month, day
-BIRTHDAY = "birthday"  # theme of the personal films, kept in the data folder
+BIRTHDAY = "birthday"  # themes of the personal films, kept in the data folder
+FAMILY = "family"
 
 
 @dataclass(frozen=True)
@@ -50,8 +53,13 @@ THEMES = {
         (12, 31): ("paris", "champagne", "sparkler"),
         (1, 1): ("jackpot", "sparkler", "paris", "champagne"),
     }),
+    "halloween": Theme((10, 31), (10, 31), "manor", {
+        (10, 31): ("manor", "pumpkins", "eyes", "potion", "skeletons"),
+    }),
 }
-COUNTDOWN = "midnight"  # midnight-<year>: zero falls COUNTDOWN_SECONDS after it starts
+# midnight-<year>, or plain midnight (HAPPY NEW YEAR) once there is no film for the year.
+# Zero falls COUNTDOWN_SECONDS after it starts, so it never plays at any other time.
+COUNTDOWN = "midnight"
 COUNTDOWN_SECONDS = 10
 
 
@@ -79,6 +87,33 @@ PEOPLE: list[Person] = []
 
 
 @dataclass(frozen=True)
+class FamilyDay:
+    """A wedding anniversary, or any other private day: its films play every year."""
+
+    month: int
+    day: int
+    named: tuple[str, ...]  # "{years}" in a name is the number of years
+    since: int | None = None  # the first year
+
+    def films(self, year: int) -> list[str]:
+        if self.since is not None and year < self.since:
+            return []
+        years = "" if self.since is None else str(year - self.since)
+        return [n for n in (name.replace("{years}", years) for name in self.named) if n in SCENES]
+
+    def next_films(self, day: date) -> list[str]:
+        return self.films(day.year + ((self.month, self.day) < (day.month, day.day)))
+
+    def counts(self, film: str) -> bool:
+        """Whether the film shows a number of years."""
+        return any("{years}" in name and re.fullmatch(re.escape(name).replace(re.escape("{years}"), r"\d+"), film)
+                   for name in self.named)
+
+
+FAMILY_DAYS: list[FamilyDay] = []
+
+
+@dataclass(frozen=True)
 class Scene:
     name: str
     theme: str
@@ -95,8 +130,10 @@ class Scene:
 
     @cached_property
     def _timing(self) -> tuple[int, int]:
+        """(number of frames, ms of each). A picture that stands still is stored once, with a longer duration."""
         with Image.open(self.path) as img:
-            return img.n_frames, int(img.info["duration"])
+            shown = [int(frame.info["duration"]) for frame in ImageSequence.Iterator(img)]
+        return sum(shown) // min(shown), min(shown)
 
     @property
     def frames(self) -> int:
@@ -112,13 +149,15 @@ class Scene:
 
     def pictures(self, step: int = 1, count: int | None = None) -> list[Image.Image]:
         """One frame in step, count of them at most."""
-        out = []
+        out, i = [], 0
         with Image.open(self.path) as img:
-            for i, frame in enumerate(ImageSequence.Iterator(img)):
-                if count is not None and len(out) >= count:
-                    break
-                if i % step == 0:
-                    out.append(frame.convert("RGB"))
+            for frame in ImageSequence.Iterator(img):
+                for _ in range(int(frame.info["duration"]) // self.ms):
+                    if count is not None and len(out) >= count:
+                        return out
+                    if i % step == 0:
+                        out.append(frame.convert("RGB"))
+                    i += 1
         return out
 
 
@@ -138,23 +177,36 @@ def slug(name: str) -> str:
 
 
 def load_people(data: Path) -> None:
-    """birthdays.json ([{"name": ..., "date": "YYYY-MM-DD"}, ...]) and the films made from it by films/birthday.py.
+    """The private days and their films. They are in the data folder, not in the image: nobody else's business.
 
-    They are in the data folder, not in the image: names and dates of birth are nobody else's business.
+    birthdays.json: [{"name": ..., "date": "YYYY-MM-DD"}, ...], its films made by films/birthday.py;
+    family.json: [{"date": "MM-DD", "since": YYYY, "films": [...]}, ...] ("since" is optional), its films being any GIFs in films/family/.
     """
     PEOPLE.clear()
-    for name in [n for n, s in SCENES.items() if s.theme == BIRTHDAY]:
+    FAMILY_DAYS.clear()
+    for name in [n for n, s in SCENES.items() if s.theme in (BIRTHDAY, FAMILY)]:
         del SCENES[name]
+    people = _private(data / "birthdays.json", lambda p: Person(p["name"], slug(p["name"]), date.fromisoformat(p["date"])))
+    # 2000, a leap year, so that 29 February is a date
+    days = _private(data / "family.json", lambda d: FamilyDay(*date.fromisoformat(f"2000-{d['date']}").timetuple()[1:3],
+                                                              tuple(d["films"]), int(d["since"]) if "since" in d else None))
+    PEOPLE.extend(people)
+    FAMILY_DAYS.extend(days)
+    for theme, wanted in ((BIRTHDAY, people), (FAMILY, days)):
+        if wanted:
+            found = {name: scene for name, scene in _folder(theme, data / "films" / theme).items() if name not in SCENES}
+            SCENES.update(found)
+            log.info("%d %s dates, %d films", len(wanted), theme, len(found))
+
+
+def _private(path: Path, read) -> list:
     try:
-        people = json.loads((data / "birthdays.json").read_text(encoding="utf-8"))
-        PEOPLE.extend(Person(p["name"], slug(p["name"]), date.fromisoformat(p["date"])) for p in people)
+        return [read(entry) for entry in json.loads(path.read_text(encoding="utf-8"))]
     except FileNotFoundError:
-        return
+        return []
     except (ValueError, KeyError, TypeError, OSError) as error:
-        log.error("birthdays.json ignored: %r", error)
-        return
-    SCENES.update(_folder(BIRTHDAY, data / "films" / BIRTHDAY))
-    log.info("%d birthdays, %d birthday films", len(PEOPLE), sum(s.theme == BIRTHDAY for s in SCENES.values()))
+        log.error("%s ignored: %r", path.name, error)
+        return []
 
 
 def new_year(day: date) -> int:
@@ -181,7 +233,7 @@ def theme_on(day: date) -> str | None:
 def scenes_on(day: date) -> list[str]:
     """The films of the theme in season, except those tied to a year."""
     theme = theme_on(day)
-    return [name for name, scene in SCENES.items() if scene.theme == theme and _yearly(name) is None]
+    return [name for name, scene in SCENES.items() if scene.theme == theme and _yearly(name) is None and name != COUNTDOWN]
 
 
 def birthdays_on(day: date) -> list[Person]:
@@ -190,7 +242,10 @@ def birthdays_on(day: date) -> list[Person]:
 
 def stars_on(day: date) -> tuple[list[str], bool]:
     """The films in the spotlight that day, and whether it is a feast (a film in every round of the carousel)."""
-    stars = [film for p in birthdays_on(day) for film in p.films(day.year - p.born.year)]
+    birthday = [film for p in birthdays_on(day) for film in p.films(day.year - p.born.year)]
+    family = [name for d in FAMILY_DAYS if (d.month, d.day) == (day.month, day.day) for name in d.films(day.year)]
+    # two parties on the same day take turns
+    stars = [name for pair in zip_longest(birthday, family) for name in pair if name]
     theme = theme_on(day)
     feast = THEMES[theme].feasts.get((day.month, day.day), ()) if theme else ()
     for name in feast:
@@ -208,9 +263,9 @@ def feast_on(day: date) -> bool:
 
 
 def star_on(day: date) -> str | None:
-    """The one film of the day: a birthday, the first day of a season, or the theme's."""
+    """The one film of the day: a birthday or family day, the first day of a season, or the theme's."""
     stars = stars_on(day)[0]
-    if birthdays_on(day) and stars:
+    if stars and SCENES[stars[0]].theme in (BIRTHDAY, FAMILY):
         return stars[0]
     if season_starting(day) in SCENES:
         return season_starting(day)
@@ -233,13 +288,19 @@ def programme(day: date) -> list[str]:
 def listed_on(day: date) -> list[str]:
     """Every film, without those of other years and ages."""
     ages = {film for p in PEOPLE for film in p.films(p.next_age(day))}
-    return [name for name, scene in SCENES.items()
-            if (name in ages if scene.theme == BIRTHDAY else _yearly(name) in (None, new_year(day)))]
+    family = {film for d in FAMILY_DAYS for film in d.next_films(day)}
+    dated = f"{COUNTDOWN}-{new_year(day)}" in SCENES
+    return [name for name, scene in SCENES.items() if not (dated and name == COUNTDOWN)
+            and (name in ages if scene.theme == BIRTHDAY
+                 else name in family or not any(d.counts(name) for d in FAMILY_DAYS) if scene.theme == FAMILY
+                 else _yearly(name) in (None, new_year(day)))]
 
 
 def countdown_on(day: date) -> Scene | None:
     """The film to start ten seconds before midnight."""
-    return SCENES.get(f"{COUNTDOWN}-{day.year + 1}") if (day.month, day.day) == (12, 31) else None
+    if (day.month, day.day) != (12, 31):
+        return None
+    return SCENES.get(f"{COUNTDOWN}-{day.year + 1}") or SCENES.get(COUNTDOWN)
 
 
 def outline(img: Image.Image, mask: Image.Image, color, halo=(0, 0, 0)) -> None:

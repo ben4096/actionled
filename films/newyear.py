@@ -322,18 +322,20 @@ def jackpot(year: int):
     return film
 
 
-def midnight(year: int):
-    """Ten seconds to go. Zero falls at exactly 10 s: the display starts it at 23:59:50."""
+def midnight(year: int | None):
+    """Ten seconds to go (year None: HAPPY NEW YEAR, whatever the year). Zero falls at exactly 10 s: the display starts it at 23:59:50."""
     def film():
         n, ms, zero = 620, 50, 200
         tones = [c("2060ff"), c("00a0ff"), c("00d0c0"), c("20e060"), c("a0e000"), c("ffc800"), c("ff8000"), c("ff4000"), c("ff1030"), c("ff0060")]
-        rng = np.random.default_rng(year)
+        seed = year or 1
+        rng = np.random.default_rng(seed)
         kinds = ("peony", "ring", "crackle", "willow", "peony", "heart")
         hues = (ROSE, GOLD, ICE, MINT, c("c040ff"), c("ff5010"))
         shells = [(zero + 2 + (i * 6 if i < 13 else 96 + (i - 13) * 26), float((i * 29 + 6) % 60 + 2), 3.0 + (i * 3) % 6, kinds[i % 6], hues[i % 6],
                    hues[(i + 2) % 6], 8 + i % 4) for i in range(26)]
-        show = Fireworks(year, shells, rise=10)
-        title = word(str(year), 12.5, "black", 0.3, W / 2, H / 2, 1.0)
+        show = Fireworks(seed, shells, rise=10)
+        titles = [word(str(year), 12.5, "black", 0.3, W / 2, H / 2, 1.0)] if year else [spelling("HAPPY"), spelling("NEW"), spelling("YEAR!")]
+        title = titles[0]
         dust = spots_in(title, 340, rng)
         fly = rng.normal(0, 1, (340, 2)) * [26, 12]
         frames = []
@@ -374,6 +376,7 @@ def midnight(year: int):
                 p = dust + fly * (1 - into) ** 2
                 points(img, p[:, 0], p[:, 1], c("ffd060"), 0.9 * into)
             solid = float(smooth(0.7, 1, into) * (1 - out))
+            title = titles[0 if g < 60 else (g - 60) // 40 % len(titles)]
             if solid > 0:
                 img *= (1 - 0.8 * halo(title, 1.1) * solid)[..., None]
                 beat = 1 + 0.25 * math.exp(-(g % 20) / 5)
@@ -385,4 +388,4 @@ def midnight(year: int):
     return film
 
 
-FILMS = {"paris": paris, "champagne": champagne, "sparkler": sparkler, "jackpot-2027": jackpot(2027), "midnight-2027": midnight(2027)}
+FILMS = {"midnight": midnight(None), "paris": paris, "champagne": champagne, "sparkler": sparkler, "jackpot-2027": jackpot(2027), "midnight-2027": midnight(2027)}
