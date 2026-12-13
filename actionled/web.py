@@ -17,7 +17,7 @@ from .ha import HomeAssistant
 from .icons import ICONS
 from .panel import Panel, PanelError
 from .render import Renderer
-from .scenes import SCENES, theme_on
+from .scenes import SCENES, listed_on, programme
 from .settings import Settings, normalize_page, setup_logging
 
 log = logging.getLogger(__name__)
@@ -27,7 +27,7 @@ STATIC = Path(__file__).parent / "static"
 EDITABLE = {
     "panel_address", "bridge", "chunk_size", "fast_write", "brightness_mode", "power_mode",
     "native_scroll", "native_speed",
-    "schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at",
+    "schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at", "new_year_until",
     "page_seconds", "notify_seconds", "clock_color", "date_color",
     "latitude", "longitude", "font_size", "clock_size", "scroll_step", "scroll_ms",
     "ha_event",
@@ -99,9 +99,10 @@ def make_app(settings: Settings, display: Display) -> web.Application:
 
     @routes.get("/api/scenes")
     async def scenes(_request):
-        season = theme_on(date.today())
-        return web.json_response([{"name": name, "theme": s.theme, "in_season": s.theme == season,
-                                   "seconds": round(s.seconds, 1)} for name, s in SCENES.items()])
+        today = date.today()
+        playing = set(programme(today))
+        return web.json_response([{"name": name, "theme": SCENES[name].theme, "in_season": name in playing,
+                                   "seconds": round(SCENES[name].seconds, 1)} for name in listed_on(today)])
 
     @routes.post("/api/notify")
     async def notify(request):

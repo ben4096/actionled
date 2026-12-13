@@ -17,6 +17,16 @@ def in_window(t: time, start: time, end: time) -> bool:
     return t >= start or t < end
 
 
+def new_year_night(now: datetime, off: time, s: Settings) -> bool:
+    """New Year's Eve after the usual bedtime of the screen, until new_year_until."""
+    until = parse_hhmm(s.new_year_until)
+    if until is None or until >= time(12):
+        return False
+    if (now.month, now.day) == (12, 31):
+        return now.time() >= max(off, time(12)) and off >= time(12)
+    return (now.month, now.day) == (1, 1) and now.time() < until
+
+
 def phase_at(now: datetime, s: Settings, sunset: datetime | None) -> str | None:
     """None when the schedule is off; else day (normal brightness), evening (dimmed) or night (screen off)."""
     if not s.schedule_enabled:
@@ -29,6 +39,8 @@ def phase_at(now: datetime, s: Settings, sunset: datetime | None) -> str | None:
     else:
         dim = parse_hhmm(s.dim_at) or FALLBACK_SUNSET
     if off is not None and in_window(t, off, on):
+        if new_year_night(now, off, s):
+            return EVENING
         return NIGHT
     if in_window(t, dim, off or on):
         return EVENING

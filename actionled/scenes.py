@@ -7,7 +7,10 @@ To add one, render it into its theme's folder: it shows up everywhere by itself.
 
 from __future__ import annotations
 
+import json
+import logging
 import random
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from functools import cached_property
@@ -15,8 +18,13 @@ from pathlib import Path
 
 from PIL import Image, ImageSequence
 
+from .almanac import season_starting
+
+log = logging.getLogger(__name__)
+
 FILMS = Path(__file__).parent / "films"
 Day = tuple[int, int]  # month, day
+BIRTHDAY = "birthday"  # theme of the personal films, kept in the data folder
 
 
 @dataclass(frozen=True)
@@ -31,13 +39,43 @@ class Theme:
     feasts: dict[Day, tuple[str, ...]]
 
 
+# Films named <name>-<year> show that year: they are called <name> here, and only play around its first day.
 THEMES = {
-    "christmas": Theme((12, 1), (12, 31), "santa", {
+    "christmas": Theme((12, 1), (12, 30), "santa", {
         (12, 24): ("santa", "magic", "present"),
         (12, 25): ("present", "magic", "santa"),
         (12, 26): ("present", "magic", "santa"),
     }),
+    "newyear": Theme((12, 31), (1, 1), "paris", {
+        (12, 31): ("paris", "champagne", "sparkler"),
+        (1, 1): ("jackpot", "sparkler", "paris", "champagne"),
+    }),
 }
+COUNTDOWN = "midnight"  # midnight-<year>: zero falls COUNTDOWN_SECONDS after it starts
+COUNTDOWN_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class Person:
+    name: str
+    slug: str  # of the films: <slug>-party, <slug>-cake-<age>, <slug>-balloons-<age>
+    born: date
+
+    def birthday(self, year: int) -> date:
+        try:
+            return self.born.replace(year=year)
+        except ValueError:  # born on 29 February
+            return date(year, 2, 28)
+
+    def next_age(self, day: date) -> int:
+        """The age on the next birthday, today included."""
+        return day.year - self.born.year + (self.birthday(day.year) < day)
+
+    def films(self, age: int) -> list[str]:
+        return [n for n in (f"{self.slug}-party", f"{self.slug}-cake-{age}", f"{self.slug}-balloons-{age}") if n in SCENES]
+
+
+PEOPLE: list[Person] = []
 
 
 @dataclass(frozen=True)
@@ -84,12 +122,49 @@ class Scene:
         return out
 
 
-SCENES: dict[str, Scene] = {
-    path.stem: Scene(path.stem, theme, path)
-    for theme in THEMES
-    for path in sorted((FILMS / theme).glob("*.gif"))
-    if not path.stem.endswith(".screen")
-}
+def _folder(theme: str, folder: Path) -> dict[str, Scene]:
+    return {path.stem: Scene(path.stem, theme, path) for path in sorted(folder.glob("*.gif"))
+            if not path.stem.endswith(".screen")}
+
+
+SCENES: dict[str, Scene] = {}
+for _theme in (*THEMES, "seasons"):
+    SCENES.update(_folder(_theme, FILMS / _theme))
+
+
+def slug(name: str) -> str:
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return "".join(ch for ch in plain.lower() if ch.isalnum())
+
+
+def load_people(data: Path) -> None:
+    """birthdays.json ([{"name": ..., "date": "YYYY-MM-DD"}, ...]) and the films made from it by films/birthday.py.
+
+    They are in the data folder, not in the image: names and dates of birth are nobody else's business.
+    """
+    PEOPLE.clear()
+    for name in [n for n, s in SCENES.items() if s.theme == BIRTHDAY]:
+        del SCENES[name]
+    try:
+        people = json.loads((data / "birthdays.json").read_text(encoding="utf-8"))
+        PEOPLE.extend(Person(p["name"], slug(p["name"]), date.fromisoformat(p["date"])) for p in people)
+    except FileNotFoundError:
+        return
+    except (ValueError, KeyError, TypeError, OSError) as error:
+        log.error("birthdays.json ignored: %r", error)
+        return
+    SCENES.update(_folder(BIRTHDAY, data / "films" / BIRTHDAY))
+    log.info("%d birthdays, %d birthday films", len(PEOPLE), sum(s.theme == BIRTHDAY for s in SCENES.values()))
+
+
+def new_year(day: date) -> int:
+    """The year being celebrated: this one on 1 January, else the next."""
+    return day.year if (day.month, day.day) == (1, 1) else day.year + 1
+
+
+def _yearly(name: str) -> int | None:
+    head, _, tail = name.rpartition("-")
+    return int(tail) if head and len(tail) == 4 and tail.isdigit() else None
 
 
 def theme_on(day: date) -> str | None:
@@ -104,25 +179,67 @@ def theme_on(day: date) -> str | None:
 
 
 def scenes_on(day: date) -> list[str]:
+    """The films of the theme in season, except those tied to a year."""
     theme = theme_on(day)
-    return [name for name, scene in SCENES.items() if scene.theme == theme]
+    return [name for name, scene in SCENES.items() if scene.theme == theme and _yearly(name) is None]
 
 
-def feast_on(day: date) -> tuple[str, ...]:
-    """The films in the spotlight that day, if it is a feast."""
+def birthdays_on(day: date) -> list[Person]:
+    return [p for p in PEOPLE if p.birthday(day.year) == day and p.born <= day]
+
+
+def stars_on(day: date) -> tuple[list[str], bool]:
+    """The films in the spotlight that day, and whether it is a feast (a film in every round of the carousel)."""
+    stars = [film for p in birthdays_on(day) for film in p.films(day.year - p.born.year)]
     theme = theme_on(day)
-    return THEMES[theme].feasts.get((day.month, day.day), ()) if theme else ()
+    feast = THEMES[theme].feasts.get((day.month, day.day), ()) if theme else ()
+    for name in feast:
+        stars.append(name if name in SCENES else f"{name}-{new_year(day)}")
+    stars = [name for name in stars if name in SCENES]
+    is_feast = bool(stars)
+    season = season_starting(day)
+    if season in SCENES:
+        stars.append(season)
+    return stars, is_feast
+
+
+def feast_on(day: date) -> bool:
+    return stars_on(day)[1]
+
+
+def star_on(day: date) -> str | None:
+    """The one film of the day: a birthday, the first day of a season, or the theme's."""
+    stars = stars_on(day)[0]
+    if birthdays_on(day) and stars:
+        return stars[0]
+    if season_starting(day) in SCENES:
+        return season_starting(day)
+    theme = theme_on(day)
+    return THEMES[theme].star if theme else None
 
 
 def programme(day: date) -> list[str]:
-    """The films to play next: each film of the season once, in a random order, or the feast's programme."""
-    films = scenes_on(day)
-    stars = feast_on(day)
-    others = [name for name in films if name not in stars]
+    """The films to play next: the stars of the day one time in two, each other film of the season once."""
+    stars, _ = stars_on(day)
+    others = [name for name in scenes_on(day) if name not in stars]
     random.shuffle(others)
+    if not others:
+        return stars
     if not stars:
         return others
     return [name for i, other in enumerate(others) for name in (stars[i % len(stars)], other)]
+
+
+def listed_on(day: date) -> list[str]:
+    """Every film, without those of other years and ages."""
+    ages = {film for p in PEOPLE for film in p.films(p.next_age(day))}
+    return [name for name, scene in SCENES.items()
+            if (name in ages if scene.theme == BIRTHDAY else _yearly(name) in (None, new_year(day)))]
+
+
+def countdown_on(day: date) -> Scene | None:
+    """The film to start ten seconds before midnight."""
+    return SCENES.get(f"{COUNTDOWN}-{day.year + 1}") if (day.month, day.day) == (12, 31) else None
 
 
 def outline(img: Image.Image, mask: Image.Image, color, halo=(0, 0, 0)) -> None:

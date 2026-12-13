@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass, field, fields
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from .scenes import SCENES
+from .scenes import SCENES, load_people
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ class Settings:
     night_brightness: int = 25
     off_at: str = "23:00"  # "" = never off
     on_at: str = "07:00"
+    new_year_until: str = "00:30"  # on New Year's Eve the screen stays on until then; "" = as every night
     # long text: let the panel scroll it itself (tiny upload) instead of sending a GIF
     native_scroll: bool = True
     native_speed: int = 40  # 80 scrolls too fast to read comfortably
@@ -89,6 +90,7 @@ class Settings:
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":
         path = path or data_dir() / "settings.json"
+        load_people(path.parent)  # first: pages may name a birthday film
         s = cls()
         if path.exists():
             try:
@@ -149,11 +151,11 @@ class Settings:
 
 
 _CHOICES = {"brightness_mode": ("panel", "software"), "power_mode": ("panel", "software")}
-_TIMES = {"dim_at": ("sunset",), "off_at": ("",), "on_at": ()}  # key -> extra allowed words
+_TIMES = {"dim_at": ("sunset",), "off_at": ("",), "on_at": (), "new_year_until": ("",)}  # key -> extra allowed words
 # value: the panel's own effect code, or None for an animation actionLED draws itself.
 # (The panel's own snow, code 7, looked poor: "snow" is drawn here instead.)
 EFFECTS = {"scroll": 1, "scroll_right": 2, "fixed": 0, "blink": 5, "breathe": 6, "laser": 8,
-           "snow": None, "christmas": None, **dict.fromkeys(SCENES)}
+           "snow": None, "christmas": None}  # and the name of any film (scenes.py)
 
 
 def parse_hhmm(text: str):
@@ -207,8 +209,8 @@ def normalize_page(page: dict) -> dict:
         out["color"] = str(page.get("color") or "ffffff")
         out["icon"] = page.get("icon") or None
         out["effect"] = page.get("effect") or "scroll"
-        if out["effect"] not in EFFECTS:
-            raise ValueError(f"effect must be one of {', '.join(EFFECTS)}")
+        if out["effect"] not in EFFECTS and out["effect"] not in SCENES:
+            raise ValueError(f"effect must be one of {', '.join((*EFFECTS, *SCENES))}")
     if kind == "animation":
         out["name"] = str(page.get("name") or "").strip()
         out["scene"] = page.get("scene") or SURPRISE

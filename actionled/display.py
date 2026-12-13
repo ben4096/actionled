@@ -9,7 +9,7 @@ import random
 import time
 from collections import deque
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import aiohttp
 
@@ -17,7 +17,7 @@ from .ha import HomeAssistant
 from .icons import weather_icon
 from .panel import Interrupted, Panel, PanelError
 from .render import Frame, Renderer
-from .scenes import SCENES, THEMES, feast_on, programme, theme_on
+from .scenes import COUNTDOWN_SECONDS, SCENES, countdown_on, feast_on, programme, star_on
 from .schedule import EVENING, NIGHT, phase_at
 from .settings import SEASON, SURPRISE, Settings
 from .sources import Weather
@@ -25,6 +25,8 @@ from .sources import Weather
 log = logging.getLogger(__name__)
 
 
+COUNTDOWN_MARGIN = 28  # seconds its upload may take
+COUNTDOWN_LEAD = 60  # seconds before midnight when New Year's countdown starts uploading
 HOLD_HOURS = 12  # a kept notification older than this is stale by the time the screen comes back
 
 
@@ -58,6 +60,7 @@ class Display:
         self._last_surprise: str | None = None
         self._deck: list[str] = []  # films the "surprise" pages have yet to play
         self._deck_day: date | None = None
+        self._counted: int | None = None  # year whose last seconds were counted down
         self._played: dict[str, float] = {}  # animation page -> time.monotonic() of its last film
         self._wake = asyncio.Event()
         self._blanked = False
@@ -87,7 +90,7 @@ class Display:
         self.ha.set_event_type(s.ha_event)
         self.sync_ha_templates()
         self._sync_panel_commands()
-        if changed and {"schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at"} & set(changed):
+        if changed and {"schedule_enabled", "dim_at", "night_brightness", "off_at", "on_at", "new_year_until"} & set(changed):
             self.phase = "recheck"  # re-apply the night mode on the next loop turn
         if changed and "brightness_mode" in changed:
             asyncio.get_running_loop().create_task(self._apply_brightness())
@@ -205,9 +208,8 @@ class Display:
         text = str(data.get("text") or "").strip()
         effect = data.get("effect") or None
         if effect == SEASON:
-            theme = theme_on(datetime.now().date())
-            effect = THEMES[theme].star if theme else None
-            if not text and not theme:
+            effect = star_on(datetime.now().date())
+            if not text and not effect:
                 raise ValueError("no film is in season")
         if not text and effect not in SCENES:
             raise ValueError("'text' is required (unless 'effect' is an animation)")
@@ -304,14 +306,47 @@ class Display:
         except TimeoutError:
             pass
 
-    async def _show(self, label: str, frame: Frame, yielding: bool = False) -> bool:
+    def _to_midnight(self) -> float | None:
+        """Seconds to midnight on New Year's Eve, as long as its countdown is still to play."""
+        now = datetime.now()
+        if self._counted == now.year or countdown_on(now.date()) is None:
+            return None
+        midnight = datetime.combine(now.date() + timedelta(days=1), datetime.min.time())
+        return (midnight - now).total_seconds()
+
+    def _until_countdown(self, seconds: float) -> float:
+        """A wait that does not run past the moment to prepare the countdown."""
+        left = self._to_midnight()
+        if left is None or left <= COUNTDOWN_LEAD:
+            return seconds
+        return min(seconds, left - COUNTDOWN_LEAD)
+
+    async def _countdown(self, left: float) -> None:
+        """Send the film ahead of time, start it so that zero falls on midnight, then celebrate."""
+        year = datetime.now().year
+        film = countdown_on(datetime.now().date())
+        frame = Frame("gif", film.data, film.seconds, film.screen)
+        start_at = time.monotonic() + left - COUNTDOWN_SECONDS
+        try:
+            shown = await self._show("New Year countdown", frame, yielding=True, start_at=start_at)
+        except Interrupted:
+            return  # a message first; run() comes back here if there is time left
+        self._counted = year
+        if shown:
+            await self._sleep(COUNTDOWN_SECONDS + 6)  # the next film uploads while this one goes on
+            for i, page in enumerate(p for p in self.settings.pages if p.get("enabled", True)):
+                if page["type"] == "animation":
+                    self._index = i
+                    break
+
+    async def _show(self, label: str, frame: Frame, yielding: bool = False, start_at: float | None = None) -> bool:
         """Raises Interrupted if yielding and something more urgent came up during the upload."""
         if frame.data == self._last_sent:
             self.current = label
             return True
         try:
             if frame.kind == "gif":
-                await self.panel.send_gif(frame.data, yielding)
+                await self.panel.send_gif(frame.data, yielding, start_at)
             elif frame.kind == "text":
                 await self.panel.send_text(frame.data)
             else:
@@ -374,6 +409,11 @@ class Display:
                     await self._sleep(min(60, 5 * failures))
                 continue
 
+            left = self._to_midnight()
+            if left is not None and COUNTDOWN_SECONDS + COUNTDOWN_MARGIN < left <= COUNTDOWN_LEAD:
+                await self._countdown(left)
+                continue
+
             pages = [p for p in self.settings.pages if p.get("enabled", True)]
             if not pages:
                 await self._sleep(5)
@@ -404,7 +444,7 @@ class Display:
                 failures = 0
                 if page["type"] == "animation":
                     self._played[page["id"]] = time.monotonic()
-                await self._sleep(max(self.settings.page_seconds, frame.seconds))
+                await self._sleep(self._until_countdown(max(self.settings.page_seconds, frame.seconds)))
             else:
                 failures += 1
                 await self._sleep(min(60, 5 * failures))

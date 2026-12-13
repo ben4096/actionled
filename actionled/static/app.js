@@ -114,7 +114,8 @@ function fillScenes() {
   for (const s of scenes) {
     if (!groups[s.theme]) {
       const title = document.createElement("h3");
-      title.textContent = s.theme[0].toUpperCase() + s.theme.slice(1) + (s.in_season ? " (in season)" : "");
+      title.textContent = ({ newyear: "New Year", seasons: "First day of each season", birthday: "Birthdays" }[s.theme] || s.theme[0].toUpperCase() + s.theme.slice(1))
+        + (scenes.some((o) => o.theme === s.theme && o.in_season) ? " (today)" : "");
       groups[s.theme] = document.createElement("div");
       groups[s.theme].className = "scenes";
       $("#scenes").append(title, groups[s.theme]);

@@ -35,6 +35,8 @@ _WINDOW = 12 * 1024
 # Fast writes are not confirmed, and some get lost when too many are on their way. Confirming
 # one in PACE keeps that number low, for a speed close to fully unconfirmed writes.
 _PACE = 6
+SLOW = 13_000  # bytes per second one can count on
+LATENCY = 0.4  # from the last byte sent to the first picture (measured)
 
 
 class Interrupted(Exception):
@@ -223,11 +225,16 @@ class Panel:
     async def send_png(self, data: bytes) -> None:
         await self._send_file(KIND_PNG, data)
 
-    async def send_gif(self, data: bytes, yielding: bool = False) -> None:
-        """yielding: raise Interrupted as soon as self.interrupt is set (a long film must not hold up an alert)."""
-        await self._send_file(KIND_GIF, data, yielding)
+    async def send_gif(self, data: bytes, yielding: bool = False, start_at: float | None = None) -> None:
+        """yielding: raise Interrupted as soon as self.interrupt is set (a long film must not hold up an alert).
 
-    async def _send_file(self, kind: int, payload: bytes, yielding: bool = False) -> None:
+        start_at (time.monotonic()): when the film must begin. The panel plays a file once it has all of it,
+        so its last part is kept back until then. Raises Interrupted if there is not enough time left.
+        """
+        await self._send_file(KIND_GIF, data, yielding, start_at)
+
+    async def _send_file(self, kind: int, payload: bytes, yielding: bool = False,
+                         start_at: float | None = None) -> None:
         windows = frame_bytes(kind, payload)
 
         def is_status(d: bytes) -> bool:
@@ -237,7 +244,18 @@ class Panel:
         async def op() -> None:
             self._drain()
             start = time.monotonic()
+            if start_at is not None and start + len(payload) / SLOW > start_at:
+                log.warning("too late to start a film on time")
+                raise Interrupted
             for index, window in enumerate(windows):
+                if start_at is not None and index == len(windows) - 1:
+                    speed = index * len(windows[0]) / max(0.1, time.monotonic() - start)
+                    wait = start_at - len(window) / speed - LATENCY - time.monotonic()
+                    log.info("film ready, %.1fs early", wait)
+                    try:
+                        await asyncio.wait_for(self.interrupt.wait() if yielding else asyncio.Event().wait(), max(0, wait))
+                    except TimeoutError:
+                        pass
                 if yielding and self.interrupt.is_set():
                     # Between two windows the panel is not waiting for any byte: it takes a new file.
                     log.info("gave up a %d KB film after %d of %d parts: something urgent is waiting",

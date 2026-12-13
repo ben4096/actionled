@@ -2,16 +2,18 @@ import asyncio
 import binascii
 import time
 from collections import deque
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
+from actionled.almanac import season_start, season_starting
 from actionled.display import Display, Notice
-from actionled.panel import KIND_GIF, KIND_PNG, Panel, frame_bytes
+from actionled.panel import KIND_GIF, KIND_PNG, LATENCY, Panel, frame_bytes
 from actionled.render import Renderer, parse_color
-from actionled.scenes import SCENES, programme, scenes_on, theme_on
+from actionled.scenes import PEOPLE, SCENES, listed_on, load_people, programme, scenes_on, star_on, stars_on, theme_on
+from actionled.schedule import EVENING, NIGHT, phase_at
 from actionled.settings import Settings, normalize_page
 
 
@@ -245,7 +247,7 @@ def test_films_are_sent_as_they_are(name):
     img = Image.open(BytesIO(frame.data))
     assert frame.kind == "gif" and frame.data == film.data and frame.preview == film.screen
     assert img.size == (64, 16) and img.n_frames == film.frames and img.info["loop"] == 0
-    assert 8 < frame.seconds < 25 and len(frame.data) < 350_000  # 356 KB is the most the panel was seen to take
+    assert 8 < frame.seconds < 32 and len(frame.data) < 356_000  # 356 KB is the most the panel was seen to take
 
 
 def test_films_fit_other_panels_and_software_brightness():
@@ -270,8 +272,9 @@ def test_text_over_a_film():
 
 
 def test_seasons():
-    assert theme_on(date(2026, 12, 1)) == theme_on(date(2026, 12, 31)) == "christmas"
-    assert theme_on(date(2027, 1, 1)) is None and scenes_on(date(2027, 7, 14)) == []
+    assert theme_on(date(2026, 12, 1)) == theme_on(date(2026, 12, 30)) == "christmas"
+    assert theme_on(date(2026, 12, 31)) == theme_on(date(2027, 1, 1)) == "newyear"
+    assert theme_on(date(2027, 1, 2)) is None and scenes_on(date(2027, 7, 14)) == []
     assert len(scenes_on(date(2026, 12, 25))) >= 9
 
 
@@ -393,7 +396,50 @@ def test_programme_of_a_day():
     feast = programme(date(2026, 12, 25))
     assert feast[0::2][:3] == ["present", "magic", "santa"] and set(feast) == set(plain)
     assert programme(date(2026, 12, 24))[0] == "santa"
-    assert programme(date(2027, 1, 1)) == []
+    assert programme(date(2026, 12, 31)) == ["paris", "champagne", "sparkler"]  # 2027 is for the next day
+    assert programme(date(2027, 1, 1)) == ["jackpot-2027", "sparkler", "paris", "champagne"]
+    assert programme(date(2027, 1, 2)) == [] and star_on(date(2027, 1, 2)) is None
+
+
+def test_first_day_of_each_season():
+    assert abs(season_start(2026, 3).replace(tzinfo=None) - datetime(2026, 12, 21, 20, 50)) < timedelta(minutes=3)
+    assert abs(season_start(2027, 0).replace(tzinfo=None) - datetime(2027, 3, 20, 20, 25)) < timedelta(minutes=3)
+    assert season_starting(date(2027, 6, 21)) == "summer" and season_starting(date(2027, 6, 22)) is None
+    assert programme(date(2027, 3, 20)) == ["spring"] and stars_on(date(2027, 3, 20)) == (["spring"], False)
+    solstice = programme(date(2026, 12, 21))
+    assert solstice[0::2] == ["winter"] * 9 and sorted(solstice[1::2]) == sorted(scenes_on(date(2026, 12, 21)))
+    assert star_on(date(2026, 12, 21)) == "winter"
+
+
+def test_birthdays_come_from_the_data_folder(tmp_path):
+    folder = tmp_path / "films" / "birthday"
+    folder.mkdir(parents=True)
+    for name in ("zoe-party", "zoe-cake-7", "zoe-balloons-7", "zoe-cake-8"):
+        for suffix in (".gif", ".screen.gif"):
+            (folder / (name + suffix)).write_bytes(SCENES["santa"].data)
+    (tmp_path / "birthdays.json").write_text('[{"name": "Zoé", "date": "2020-02-29"}]', encoding="utf-8")
+    try:
+        load_people(tmp_path)
+        assert programme(date(2027, 2, 28)) == ["zoe-party", "zoe-cake-7", "zoe-balloons-7"]  # no 29 February
+        assert stars_on(date(2027, 2, 28))[1] and star_on(date(2027, 2, 28)) == "zoe-party"
+        assert programme(date(2028, 2, 28)) == [] and programme(date(2028, 2, 29)) == ["zoe-party", "zoe-cake-8"]
+        assert "zoe-cake-7" in listed_on(date(2026, 12, 13)) and "zoe-cake-8" not in listed_on(date(2026, 12, 13))
+        assert normalize_page({"type": "animation", "scene": "zoe-party"})["scene"] == "zoe-party"
+        (tmp_path / "birthdays.json").write_text("{broken", encoding="utf-8")
+        load_people(tmp_path)
+        assert not PEOPLE and "zoe-party" not in SCENES
+    finally:
+        load_people(tmp_path / "nothing")
+
+
+def test_the_screen_stays_on_for_new_year():
+    s = Settings(schedule_enabled=True)
+    phase = lambda *when: phase_at(datetime(*when), s, None)  # noqa: E731
+    assert phase(2026, 12, 30, 23, 30) == NIGHT and phase(2026, 12, 31, 5) == NIGHT
+    assert phase(2026, 12, 31, 23, 30) == EVENING and phase(2027, 1, 1, 0, 29) == EVENING
+    assert phase(2027, 1, 1, 0, 30) == NIGHT and phase(2027, 1, 2, 0, 10) == NIGHT
+    s.new_year_until = ""
+    assert phase(2026, 12, 31, 23, 30) == NIGHT
 
 
 def test_rhythm_of_the_films(monkeypatch):
@@ -418,7 +464,63 @@ def test_rhythm_of_the_films(monkeypatch):
     display._played[page["id"]] = time.monotonic()
     Clock.day_shown = datetime(2026, 12, 25, 7)
     assert render().data == SCENES["present"].data  # Christmas morning: at once, and the present first
-    Clock.day_shown = datetime(2027, 1, 1, 7)
+    Clock.day_shown = datetime(2027, 1, 2, 7)
     assert render() is None
     with pytest.raises(ValueError):
         display.notify_text({"effect": "season"})
+
+
+@pytest.mark.parametrize("message", [False, True])
+def test_the_countdown_ends_at_midnight(monkeypatch, message):
+    class NoHA:
+        values: dict = {}
+
+        def set_templates(self, _templates):
+            pass
+
+    async def go():
+        shift = datetime(2026, 12, 31, 23, 59, 52) - datetime.now()
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + shift
+
+        for name, value in (("datetime", Clock), ("COUNTDOWN_SECONDS", 1), ("COUNTDOWN_MARGIN", 1.5), ("COUNTDOWN_LEAD", 6)):
+            monkeypatch.setattr(f"actionled.display.{name}", value)
+        monkeypatch.setattr("actionled.panel.SLOW", 400_000)
+        settings = Settings(page_seconds=30)
+        settings.save = lambda *_a: None
+        settings.pages = [normalize_page({"type": "text", "text": "x"}), normalize_page({"type": "animation"})]
+        panel = Panel(ack_timeout=1)
+        panel._link = link = SlowPanelLink(panel)
+        display = Display(settings, panel, Renderer(settings), NoHA(), None)
+        display._played[settings.pages[1]["id"]] = time.monotonic()
+        starts = []
+        real = panel._on_notify
+
+        def spy(data):
+            if len(data) == 5 and data[4] == 3:
+                starts.append((link.files[-1][1], Clock.now()))
+            real(data)
+
+        panel._on_notify = spy
+        task = asyncio.create_task(display.run())
+        film = len(SCENES["midnight-2027"].data)
+        if message:  # while the film is ready and waits
+            while not any(f[1] == film for f in link.files) or Clock.now() < datetime(2026, 12, 31, 23, 59, 55, 500000):
+                await asyncio.sleep(0.01)
+            display.notify_text({"text": "!", "seconds": 0.05})
+        while not any(size == film for size, _ in starts):
+            await asyncio.sleep(0.01)
+        when = next(at for size, at in starts if size == film)
+        assert abs((when - datetime(2026, 12, 31, 23, 59, 59)).total_seconds() + LATENCY) < 0.25
+        if message:
+            assert sum(f[1] == film for f in link.files) == 2 and display._counted is None or display._counted == 2026
+        display.settings.pages[1]["seconds"] = 1
+        while not any(size == len(SCENES["jackpot-2027"].data) for size, _ in starts):  # then the new year
+            await asyncio.sleep(0.02)
+        assert display._to_midnight() is None
+        task.cancel()
+
+    asyncio.run(asyncio.wait_for(go(), 40))

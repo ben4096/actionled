@@ -1,4 +1,5 @@
 """docs/christmas.gif: every film of a theme side by side, as the panel shows them."""
+import re
 import sys
 from pathlib import Path
 
@@ -8,7 +9,8 @@ Z, GAP, COLS, STEP, SECONDS = 4, 8, 2, 100, 10
 root = Path(__file__).resolve().parent.parent
 theme = sys.argv[1] if len(sys.argv) > 1 else "christmas"
 films = [[f.convert("RGB") for f in ImageSequence.Iterator(Image.open(p))]
-         for p in sorted((root / "actionled/films" / theme).glob("*.screen.gif"))]
+         for p in sorted((root / "actionled/films" / theme).glob("*.screen.gif"))
+         if not re.search(r"-20(2[89]|3\d)", p.name)]
 w, h = 64 * Z, 16 * Z
 grid = Image.new("L", (w, h), 0)
 for x in range(64):

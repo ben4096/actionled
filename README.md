@@ -13,8 +13,8 @@ as a small Docker container (made for Unraid) and shows, in turn:
 - **Home Assistant** pages: any Jinja template, updated live (`{{ states('sensor.living_room_temperature') }}°C`);
 - **alerts** that cut in: from Home Assistant automations, from the web page, or from any script
   through the HTTP API;
-- **seasonal films**: nine animated Christmas films (Santa's flight, a steam train, a living room he visits…),
-  as a page of their own or behind a message;
+- **films** for the season: Christmas, New Year with a countdown that ends exactly at midnight, the first day of
+  spring, summer, autumn and winter, and birthdays, as a page of their own or behind a message;
 - effects for any page or alert: falling snow and a red-and-green Christmas mode (drawn by
   actionLED), and the panel's own blink, breathe, laser;
 - a **night mode**: dimmed from sunset (or a set time), screen off at night, back on in the morning.
@@ -114,12 +114,22 @@ text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 
 ### Films
 
-Christmas (1 to 31 December): `santa`, `express`, `living-room`, `magic`, `baubles`, `lights`, `snowball`,
-`northern`, `present`. Three ways to use them:
+| When | Films |
+|---|---|
+| 1 to 30 December | `santa`, `express`, `living-room`, `magic`, `baubles`, `lights`, `snowball`, `northern`, `present` |
+| 31 December | `paris`, `champagne`, `sparkler`; at 23:59:50, `midnight-<year>` |
+| 1 January | `jackpot-<year>` and the three above |
+| First day of each season | `spring`, `summer`, `autumn`, `winter` (the dates are computed) |
+| Birthdays | `<name>-party`, `<name>-cake-<age>`, `<name>-balloons-<age>` |
+
+![New Year](docs/newyear.gif)
+![The first day of each season](docs/seasons.gif)
+
+Three ways to use them:
 
 - an "Animation" page in the carousel, with one film or `surprise`: the films of the current season in turn,
-  every 10 minutes by default. On feast days (24, 25 and 26 December) there is one in every round, and
-  the giant present, MERRY CHRISTMAS and Santa come back one time in two. Out of season, the page is skipped;
+  every 10 minutes by default. On feast days (24, 25, 26 and 31 December,
+  1 January, birthdays) there is one in every round, and the films of the day come back one time in two. Out of season, the page is skipped;
 - `{"effect": "santa"}` as an alert: the film alone (`"season"`: the star film of the season, whatever it is);
 - the same with a `text`: a few seconds of the film, dimmed, behind the text, which is shown a few words at a
   time when it is too wide (a very long one falls back to plain scrolling).
@@ -130,6 +140,19 @@ during an upload stops it, shows about a second later, and the film is sent agai
 renderer working in linear light with bloom: `python films/make.py` writes them to `actionled/films/<theme>/`
 (it needs numpy and, for one title, a Windows font; the container needs neither). To add a season, add its
 films there and its dates to `THEMES` in [`actionled/scenes.py`](actionled/scenes.py).
+
+**New Year's Eve.** The screen stays on until 00:30 (a setting). The panel plays a film once it has all of it: the
+countdown is sent early, its last part is held back, and zero falls on midnight within half a second or so.
+The films that show the year exist up to 2030 (`YEARS` in `films/make.py`).
+
+**Birthdays.** Names and dates stay out of the image and of this repository. Write `birthdays.json`:
+
+```json
+[{"name": "Alex", "date": "2015-05-04", "color": "2090ff"}]
+```
+
+then `python films/birthday.py birthdays.json films 5` renders the films of the next five birthdays. Put both
+the json and the `films` folder in the data folder (`/config`), and restart.
 
 ## The protocol
 

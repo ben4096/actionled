@@ -209,8 +209,8 @@ class Renderer:
         y = self._text_y()
         width = self._width(text)
 
-        if effect and effect not in EFFECTS:
-            raise ValueError(f"unknown effect {effect!r}; choose from: {', '.join(EFFECTS)}")
+        if effect and effect not in EFFECTS and effect not in SCENES:
+            raise ValueError(f"unknown effect {effect!r}; choose from: {', '.join((*EFFECTS, *SCENES))}")
         if effect in ("snow", "christmas"):
             return self.snow_scene(text, fg, icon, festive=effect == "christmas")
         if effect in SCENES:
@@ -228,7 +228,7 @@ class Renderer:
             return Frame("png", self._png(img))
 
         if self.native or special:
-            return self.native_text(text, fg, icon, bgc, EFFECTS[effect or "scroll"])
+            return self.native_text(text, fg, icon, bgc, EFFECTS.get(effect or "scroll"))
 
 
         gap = 24

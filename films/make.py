@@ -6,8 +6,16 @@ import christmas1
 import christmas2
 import christmas3
 import engine
+import newyear
+import seasons
 
-THEMES = {"christmas": {**christmas1.FILMS, **christmas2.FILMS, **christmas3.FILMS}}
+YEARS = range(2027, 2031)  # the films that show the new year, one for each
+THEMES = {
+    "christmas": {**christmas1.FILMS, **christmas2.FILMS, **christmas3.FILMS},
+    "newyear": {"paris": newyear.paris, "champagne": newyear.champagne, "sparkler": newyear.sparkler,
+                **{f"jackpot-{y}": newyear.jackpot(y) for y in YEARS}, **{f"midnight-{y}": newyear.midnight(y) for y in YEARS}},
+    "seasons": seasons.FILMS,
+}
 OUT = Path(__file__).resolve().parent.parent / "actionled" / "films"
 
 for theme, films in THEMES.items():
