@@ -1,12 +1,17 @@
+import asyncio
 import binascii
-from datetime import datetime
+import time
+from collections import deque
+from datetime import date, datetime
 from io import BytesIO
 
 import pytest
 from PIL import Image
 
-from actionled.panel import KIND_GIF, KIND_PNG, frame_bytes
+from actionled.display import Display, Notice
+from actionled.panel import KIND_GIF, KIND_PNG, Panel, frame_bytes
 from actionled.render import Renderer, parse_color
+from actionled.scenes import SCENES, programme, scenes_on, theme_on
 from actionled.settings import Settings, normalize_page
 
 
@@ -160,7 +165,7 @@ def test_time_settings_are_checked():
     with pytest.raises(ValueError):
         s.update({"on_at": "morning"})
     with pytest.raises(ValueError):
-        normalize_page({"type": "text", "text": "x", "effect": "fireworks"})
+        normalize_page({"type": "text", "text": "x", "effect": "nope"})
 
 
 def test_panel_effects():
@@ -231,3 +236,189 @@ def test_bridge_link_helpers():
     assert isinstance(link, BridgeLink) and (link.host, link.port) == ("192.0.2.10", 6053)
     assert make_link("bridge.lan:7000", "").port == 7000
     assert isinstance(make_link("  ", ""), LocalLink)
+
+
+@pytest.mark.parametrize("name", SCENES)
+def test_films_are_sent_as_they_are(name):
+    film = SCENES[name]
+    frame = Renderer(Settings()).text("", effect=name)
+    img = Image.open(BytesIO(frame.data))
+    assert frame.kind == "gif" and frame.data == film.data and frame.preview == film.screen
+    assert img.size == (64, 16) and img.n_frames == film.frames and img.info["loop"] == 0
+    assert 8 < frame.seconds < 25 and len(frame.data) < 350_000  # 356 KB is the most the panel was seen to take
+
+
+def test_films_fit_other_panels_and_software_brightness():
+    name = next(iter(SCENES))
+    other = Renderer(Settings(width=32, height=32)).text("", effect=name)
+    assert Image.open(BytesIO(other.data)).size == (32, 32)
+    dim = Renderer(Settings(brightness_mode="software", brightness=20)).text("", effect=name)
+    brightest = max(v for _, hi in Image.open(BytesIO(dim.data)).convert("RGB").getextrema() for v in [hi])
+    assert brightest <= 52
+
+
+def test_text_over_a_film():
+    r = Renderer(Settings())
+    short = r.text("Hi", "ffffff", "bell", effect="lights")
+    assert short.kind == "gif" and 3 < short.seconds < 5 and len(short.data) < 60_000
+    first = Image.open(BytesIO(short.data)).convert("RGB")
+    assert (255, 255, 255) in [color for _, color in first.getcolors(1024)]
+    words = r._cards("Dinner is ready, come downstairs", 60)
+    assert len(words) >= 3 and all(r._width(w) <= 60 for w in words)
+    assert r.text("Dinner is ready, come now", "ffffff", effect="lights").seconds > short.seconds
+    assert r.text("word " * 40, "ffffff", effect="lights").kind == "text"  # too long: plain scrolling
+
+
+def test_seasons():
+    assert theme_on(date(2026, 12, 1)) == theme_on(date(2026, 12, 31)) == "christmas"
+    assert theme_on(date(2027, 1, 1)) is None and scenes_on(date(2027, 7, 14)) == []
+    assert len(scenes_on(date(2026, 12, 25))) >= 9
+
+
+def test_animation_pages():
+    page = normalize_page({"type": "animation"})
+    assert page["scene"] == "surprise" and page["seconds"] == 10 and page["every"] == 10
+    assert normalize_page({"type": "animation", "every": 0})["every"] == 0
+    assert normalize_page({"type": "animation", "scene": "santa", "seconds": 1})["seconds"] == 3
+    with pytest.raises(ValueError):
+        normalize_page({"type": "animation", "scene": "nope"})
+
+
+class FlakyLink:
+    """A panel link that loses the upload when too many writes go unconfirmed in a row."""
+
+    connected, via, mtu, address = True, "test", 517, "AA"
+
+    def __init__(self, panel):
+        self.panel, self.run, self.lost, self.got = panel, 0, False, b""
+
+    async def write(self, data, response):
+        self.got += data
+        self.run = 0 if response else self.run + 1
+        self.lost = self.lost or self.run > 8
+        if len(self.got) == int.from_bytes(self.got[:2], "little"):  # the whole window is in
+            if not self.lost:
+                self.panel._on_notify(bytes([5, 0, 3, 0, 3]))
+            self.got, self.lost, self.run = b"", False, 0
+
+    async def close(self):
+        pass
+
+
+def test_long_uploads_are_paced():
+    async def go():
+        panel = Panel(ack_timeout=0.05)
+        connections = 0
+
+        async def connect():
+            nonlocal connections
+            connections += 1
+            panel._link = FlakyLink(panel)
+
+        panel._connect = connect
+        await panel.send_gif(bytes(12000))
+        assert connections == 1 and panel.last_upload["bytes"] == 12000  # at the first try
+
+    asyncio.run(go())
+
+
+def test_text_width_is_the_drawn_width():
+    r = Renderer(Settings())
+    for text in ("New Year!", "Clean!", "Merry Christmas!"):
+        ink = r._text_strip(text, width=200, x=0).getbbox()[2]
+        assert ink <= r._width(text)
+
+
+class SlowPanelLink(FlakyLink):
+    """Takes a little time for each write and answers each window; keeps what was sent."""
+
+    def __init__(self, panel):
+        super().__init__(panel)
+        self.files = []
+
+    async def write(self, data, response):
+        await asyncio.sleep(0.0005)
+        self.got += data
+        if len(self.got) == int.from_bytes(self.got[:2], "little"):
+            kind, first = self.got[2], self.got[4] == 0
+            if first:
+                self.files.append([kind, int.from_bytes(self.got[5:9], "little"), 0])
+            self.files[-1][2] += len(self.got) - 15
+            done = self.files[-1][2] == self.files[-1][1]
+            self.panel._on_notify(bytes([5, 0, kind, 0, 3 if done else 1]))
+            self.got = b""
+
+
+def test_a_message_goes_before_a_film_on_its_way():
+    class NoHA:
+        values: dict = {}
+
+        def set_templates(self, _templates):
+            pass
+
+    async def go():
+        settings = Settings()
+        settings.save = lambda *_a: None
+        settings.pages = [normalize_page({"type": "animation", "scene": "surprise"})]
+        panel = Panel(ack_timeout=1)
+        panel._link = link = SlowPanelLink(panel)
+        display = Display(settings, panel, Renderer(settings), NoHA(), None)
+        display._next_surprise = lambda real=display._next_surprise: real() or "santa"  # whatever today's date
+        task = asyncio.create_task(display.run())
+        while not link.files or link.files[0][2] < 30_000:
+            await asyncio.sleep(0.001)
+        display.notify_text({"text": "Home!", "seconds": 0.05})
+        while len(link.files) < 3 or link.files[2][2] < link.files[2][1]:
+            await asyncio.sleep(0.005)
+        task.cancel()
+        film, message, again = link.files[:3]
+        assert film[0] == KIND_GIF and film[2] < film[1] and film[2] < 80_000  # given up on the way
+        assert message[0] == KIND_PNG and message[1] == message[2]  # the message, whole
+        assert again[:2] == film[:2] and again[2] == again[1]  # then the same film from its start
+
+    asyncio.run(asyncio.wait_for(go(), 20))
+
+
+def test_messages_are_queued_before_films():
+    display = Display.__new__(Display)
+    display.notices, display._wake, display.panel = deque(), asyncio.Event(), Panel()
+    for label, film in (("film 1", True), ("a", False), ("film 2", True), ("b", False)):
+        display._queue(Notice(label, None, 1, film=film))
+    assert [n.label for n in display.notices] == ["a", "b", "film 1", "film 2"]
+
+
+def test_programme_of_a_day():
+    plain = programme(date(2026, 12, 13))
+    assert sorted(plain) == sorted(scenes_on(date(2026, 12, 13)))  # every film once
+    feast = programme(date(2026, 12, 25))
+    assert feast[0::2][:3] == ["present", "magic", "santa"] and set(feast) == set(plain)
+    assert programme(date(2026, 12, 24))[0] == "santa"
+    assert programme(date(2027, 1, 1)) == []
+
+
+def test_rhythm_of_the_films(monkeypatch):
+    class Clock(datetime):
+        day_shown = datetime(2026, 12, 13, 12)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.day_shown
+
+    monkeypatch.setattr("actionled.display.datetime", Clock)
+    display = Display.__new__(Display)
+    display._played, display._deck, display._deck_day, display._last_surprise = {}, [], None, None
+    display.renderer, display.notices = Renderer(Settings()), deque()
+    page = normalize_page({"type": "animation"})
+    render = lambda: asyncio.run(display.render_page(page))  # noqa: E731
+    assert render() is not None
+    display._played[page["id"]] = time.monotonic()
+    assert render() is None  # ten minutes of rest
+    display._played[page["id"]] -= 601
+    assert render() is not None
+    display._played[page["id"]] = time.monotonic()
+    Clock.day_shown = datetime(2026, 12, 25, 7)
+    assert render().data == SCENES["present"].data  # Christmas morning: at once, and the present first
+    Clock.day_shown = datetime(2027, 1, 1, 7)
+    assert render() is None
+    with pytest.raises(ValueError):
+        display.notify_text({"effect": "season"})

@@ -43,11 +43,18 @@
         <label>Icon<select name="icon" class="icon-select"></select></label>
         <label>Duration (s)<input type="number" name="seconds" min="3" max="600" placeholder="15"></label>
       </div>
-      <label>Effect<select name="effect"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
+      <label>Effect<select name="effect" class="effect-select"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="christmas">christmas</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
       <div class="screen small"><img id="notify-preview" alt="Preview"></div>
       <button type="submit">Show now</button>
       <span class="muted small" id="notify-result"></span>
     </form>
+  </section>
+
+  <section class="card wide">
+    <h2>Animations</h2>
+    <p class="small muted">Click one to play it on the panel: it takes 10 to 20 seconds to send. Each can also run
+      behind a message (Effect). An "Animation" page set to "surprise" plays the films of the season in turn.</p>
+    <div id="scenes"></div>
   </section>
 
   <section class="card">
@@ -57,6 +64,7 @@
       <span class="muted small">Add:</span>
       <button class="ghost" data-add="text">Text</button>
       <button class="ghost" data-add="ha">Home Assistant</button>
+      <button class="ghost" data-add="animation">Animation</button>
       <button class="ghost" data-add="clock">Clock</button>
       <button class="ghost" data-add="date">Date</button>
       <button class="ghost" data-add="weather">Weather</button>
@@ -128,16 +136,21 @@
   <form id="page-form" method="dialog">
     <h3 id="page-dialog-title">Page</h3>
     <input type="hidden" name="id"><input type="hidden" name="type">
-    <label data-for="text ha">Name<input name="name" placeholder="to find it in the list"></label>
+    <label data-for="text ha animation">Name<input name="name" placeholder="to find it in the list"></label>
     <label data-for="text">Text<input name="text" maxlength="300"></label>
     <label data-for="ha">Home Assistant template<textarea name="template" rows="3" placeholder="{{ states('sensor.living_room_temperature') }}°C"></textarea></label>
     <p data-for="ha" class="small muted" id="page-ha-value"></p>
     <div class="grid3" data-for="text ha">
       <label>Colour<input type="color" name="color" value="#ffffff"></label>
       <label>Icon<select name="icon" class="icon-select"></select></label>
-      <label>Effect<select name="effect"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
+      <label>Effect<select name="effect" class="effect-select"><option value="scroll">scroll (if too long)</option><option value="snow">snow</option><option value="christmas">christmas</option><option value="blink">blink</option><option value="breathe">breathe</option><option value="laser">laser</option><option value="fixed">fixed</option><option value="scroll_right">scroll right</option></select></label>
     </div>
-    <div class="screen small" data-for="text"><img id="page-preview" alt="Preview"></div>
+    <div class="grid3" data-for="animation">
+      <label>Animation<select name="scene" id="scene-select"></select></label>
+      <label>Duration (s)<input type="number" name="seconds" min="3" max="600" value="10"></label>
+      <label>Every (min)<input type="number" name="every" min="0" max="1440" value="10" title="0: in every round. On feast days (24 to 26 December), always in every round."></label>
+    </div>
+    <div class="screen small" data-for="text animation"><img id="page-preview" alt="Preview"></div>
     <div class="row">
       <button value="save" id="page-save">Save</button>
       <button value="cancel" class="ghost" formnovalidate>Cancel</button>

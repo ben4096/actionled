@@ -32,6 +32,13 @@ KIND_PNG = 0x02
 KIND_GIF = 0x03
 _TAIL = {KIND_PNG: b"\x00\x65", KIND_GIF: b"\x02\x65"}
 _WINDOW = 12 * 1024
+# Fast writes are not confirmed, and some get lost when too many are on their way. Confirming
+# one in PACE keeps that number low, for a speed close to fully unconfirmed writes.
+_PACE = 6
+
+
+class Interrupted(Exception):
+    """An upload was given up half way, on purpose, to let something more urgent through."""
 
 
 def _real_cancel() -> bool:
@@ -62,7 +69,7 @@ TEXT_OPEN = (bytes.fromhex("0500128007"), bytes.fromhex("07000880010003"))
 
 
 class Panel:
-    def __init__(self, address: str = "", chunk_size: int = 244, fast_write: bool = True,
+    def __init__(self, address: str = "", chunk_size: int = 512, fast_write: bool = True,
                  ack_timeout: float = 10.0, bridge: str = "") -> None:
         # Commands replayed after every (re)connection, e.g. the brightness.
         self.after_connect: list[bytes] = []
@@ -76,6 +83,8 @@ class Panel:
         self.device_type: int | None = None
         self.mtu: int | None = None
         self.last_upload: dict | None = None
+        # Set it to stop an upload sent with yielding=True; whoever sends the next thing clears it.
+        self.interrupt = asyncio.Event()
         self._link = None
         self._lock = asyncio.Lock()
         self._notes: asyncio.Queue[bytes] = asyncio.Queue()
@@ -177,15 +186,16 @@ class Panel:
             log.debug("ignored notification %s", data.hex(" "))
 
     async def _write(self, data: bytes) -> None:
-        # fast_write skips the per-chunk confirmation; the panel's CRC check and
+        # fast_write skips most per-chunk confirmations; the panel's CRC check and
         # final ack still catch a corrupted upload (then _run retries once).
         size = self.chunk_size
         if self.mtu and self.mtu > 23:
             size = min(size, self.mtu - 3)
-        for i in range(0, len(data), size):
-            await self._link.write(data[i : i + size], not self.fast_write)
+        for n, i in enumerate(range(0, len(data), size), start=1):
+            confirm = not self.fast_write or n % _PACE == 0
+            await self._link.write(data[i : i + size], confirm)
 
-    async def _run(self, op: Callable[[], Awaitable[None]]) -> None:
+    async def _run(self, op: Callable[[], Awaitable[None]], yielding: bool = False) -> None:
         """Run op with the lock held; reconnect and retry once on a transport error."""
         async with self._lock:
             for attempt in (1, 2):
@@ -203,6 +213,8 @@ class Panel:
                     error = exc
                 log.warning("panel operation failed (attempt %d): %r", attempt, error)
                 await self._drop()
+                if yielding and self.interrupt.is_set():
+                    raise Interrupted  # no second try while something urgent waits
                 if attempt == 2:
                     raise PanelError(str(error) or error.__class__.__name__) from None
 
@@ -211,10 +223,11 @@ class Panel:
     async def send_png(self, data: bytes) -> None:
         await self._send_file(KIND_PNG, data)
 
-    async def send_gif(self, data: bytes) -> None:
-        await self._send_file(KIND_GIF, data)
+    async def send_gif(self, data: bytes, yielding: bool = False) -> None:
+        """yielding: raise Interrupted as soon as self.interrupt is set (a long film must not hold up an alert)."""
+        await self._send_file(KIND_GIF, data, yielding)
 
-    async def _send_file(self, kind: int, payload: bytes) -> None:
+    async def _send_file(self, kind: int, payload: bytes, yielding: bool = False) -> None:
         windows = frame_bytes(kind, payload)
 
         def is_status(d: bytes) -> bool:
@@ -225,13 +238,16 @@ class Panel:
             self._drain()
             start = time.monotonic()
             for index, window in enumerate(windows):
+                if yielding and self.interrupt.is_set():
+                    # Between two windows the panel is not waiting for any byte: it takes a new file.
+                    log.info("gave up a %d KB film after %d of %d parts: something urgent is waiting",
+                             len(payload) // 1024, index, len(windows))
+                    raise Interrupted
                 await self._write(window)
                 final = index == len(windows) - 1
-                # Unconfirmed writes return once queued (BlueZ), so the bytes may still be
-                # in flight: allow ~1 KB/s on top of the base timeout.
-                timeout = self.ack_timeout + (len(window) / 1000 if self.fast_write else 0)
                 while True:
-                    ack = await self._expect(is_status, timeout)
+                    # Nearly every byte has arrived by now: no ack means the frame is lost.
+                    ack = await self._expect(is_status, self.ack_timeout)
                     if ack[2] != kind:
                         raise PanelError(f"panel rejected the frame ({ack.hex(' ')})")
                     if ack[4] == 3 or (not final and ack[4] in (0, 1)):
@@ -240,7 +256,7 @@ class Panel:
             self.last_upload = {"bytes": len(payload), "seconds": round(elapsed, 2)}
             log.info("sent %s %d B in %.1fs", "GIF" if kind == KIND_GIF else "PNG", len(payload), elapsed)
 
-        await self._run(op)
+        await self._run(op, yielding)
 
     async def send_text(self, record: bytes) -> None:
         """Send a native text record; the panel scrolls it on its own."""
@@ -266,6 +282,9 @@ class Panel:
         await self._run(op)
 
     async def _command(self, payload: bytes, label: str) -> None:
+        if self._lock.locked():
+            self.interrupt.set()  # brightness, screen off: do not wait for the end of a film either
+
         async def op() -> None:
             self._drain()
             await self._link.write(payload, True)

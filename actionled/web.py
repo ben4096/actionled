@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import date
 from pathlib import Path
 
 import aiohttp
@@ -16,6 +17,7 @@ from .ha import HomeAssistant
 from .icons import ICONS
 from .panel import Panel, PanelError
 from .render import Renderer
+from .scenes import SCENES, theme_on
 from .settings import Settings, normalize_page, setup_logging
 
 log = logging.getLogger(__name__)
@@ -94,6 +96,12 @@ def make_app(settings: Settings, display: Display) -> web.Application:
     @routes.get("/api/icons")
     async def icons(_request):
         return web.json_response(sorted(ICONS))
+
+    @routes.get("/api/scenes")
+    async def scenes(_request):
+        season = theme_on(date.today())
+        return web.json_response([{"name": name, "theme": s.theme, "in_season": s.theme == season,
+                                   "seconds": round(s.seconds, 1)} for name, s in SCENES.items()])
 
     @routes.post("/api/notify")
     async def notify(request):

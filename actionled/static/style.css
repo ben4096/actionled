@@ -11,6 +11,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0; background: var(--bg); color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -90,3 +91,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .6); }
   header { padding: 12px 16px; }
   .grid3, .settings fieldset { grid-template-columns: 1fr; }
 }
+.scenes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.scene { background: #000; border: 1px solid var(--line); padding: 8px; color: var(--text); font-weight: 500; }
+.scene:hover, .scene:focus-visible { border-color: var(--accent); }
+.scene img { width: 100%; aspect-ratio: 4 / 1; image-rendering: pixelated; display: block; margin-bottom: 6px; }

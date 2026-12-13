@@ -13,6 +13,8 @@ as a small Docker container (made for Unraid) and shows, in turn:
 - **Home Assistant** pages: any Jinja template, updated live (`{{ states('sensor.living_room_temperature') }}°C`);
 - **alerts** that cut in: from Home Assistant automations, from the web page, or from any script
   through the HTTP API;
+- **seasonal films**: nine animated Christmas films (Santa's flight, a steam train, a living room he visits…),
+  as a page of their own or behind a message;
 - effects for any page or alert: falling snow and a red-and-green Christmas mode (drawn by
   actionLED), and the panel's own blink, breathe, laser;
 - a **night mode**: dimmed from sunset (or a set time), screen off at night, back on in the morning.
@@ -21,6 +23,8 @@ Everything is drawn on the server (fonts, 12×12 icons, colours) and sent to the
 an animated GIF that the panel plays itself when the text is too long to fit.
 
 ![web page](docs/screenshot.jpg)
+
+![the Christmas films](docs/christmas.gif)
 
 ## Requirements
 
@@ -68,7 +72,7 @@ address banned.
     icon: bell          # optional
     color: "00ff80"     # optional
     seconds: 20         # optional
-    effect: snow        # optional
+    effect: snow        # optional; a film name works too (santa, lights…), even without a text
 ```
 
 **Sensor pages**: add a "Home Assistant" page in the web interface with a template. If the template
@@ -82,6 +86,7 @@ renders nothing, the page is skipped, which makes conditional pages easy:
 | GET | `/api/status` | |
 | GET | `/api/preview` | what the panel shows now (PNG or GIF) |
 | POST | `/api/notify` | `{"text": "...", "color": "00ff80", "icon": "bell", "seconds": 15}` |
+| GET | `/api/scenes` | the films, their theme and whether it is in season |
 | POST | `/api/image?seconds=30` | an image file, `Content-Type: image/*` |
 | GET, POST | `/api/pages` | page list / new page |
 | PUT, DELETE | `/api/pages/{id}` | |
@@ -107,6 +112,25 @@ panel's own `blink`, `breathe`, `laser`, `fixed`, `scroll_right`. Those show one
 text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 `ff4040`): on these LEDs a red with some green and blue in it looks pink.
 
+### Films
+
+Christmas (1 to 31 December): `santa`, `express`, `living-room`, `magic`, `baubles`, `lights`, `snowball`,
+`northern`, `present`. Three ways to use them:
+
+- an "Animation" page in the carousel, with one film or `surprise`: the films of the current season in turn,
+  every 10 minutes by default. On feast days (24, 25 and 26 December) there is one in every round, and
+  the giant present, MERRY CHRISTMAS and Santa come back one time in two. Out of season, the page is skipped;
+- `{"effect": "santa"}` as an alert: the film alone (`"season"`: the star film of the season, whatever it is);
+- the same with a `text`: a few seconds of the film, dimmed, behind the text, which is shown a few words at a
+  time when it is too wide (a very long one falls back to plain scrolling).
+
+They are 12 to 19 s long, at 20 frames per second, and take 12 to 22 s to send (about 15 KB/s); the panel
+accepted files up to 356 KB, and refused 714 KB. Messages and alerts come first: one that arrives
+during an upload stops it, shows about a second later, and the film is sent again afterwards. They are computed in advance by [`films/`](films/), a small
+renderer working in linear light with bloom: `python films/make.py` writes them to `actionled/films/<theme>/`
+(it needs numpy and, for one title, a Windows font; the container needs neither). To add a season, add its
+films there and its dates to `THEMES` in [`actionled/scenes.py`](actionled/scenes.py).
+
 ## The protocol
 
 Reverse-engineered, checked on a real ACT1025:
@@ -129,7 +153,8 @@ Reverse-engineered, checked on a real ACT1025:
   `05 00 04 80 01`). Telling them apart matters: a late command reply is not a frame ack.
 - The panel acknowledges some frames it does not display (iPixel-style text frames), so only an ack
   *and* a look at the panel prove a command works.
-- Writes without response are about 4× faster than acknowledged writes, and the CRC plus the final ack
+- Writes without response are about 4× faster than acknowledged writes, but some get lost when many are on
+  their way. actionLED has one write in six acknowledged, in chunks as big as the MTU allows. The CRC plus the final ack
   still catch a corrupted upload.
 
 Credits: [Bk-Light-AppBypass](https://github.com/Pupariaa/Bk-Light-AppBypass) and

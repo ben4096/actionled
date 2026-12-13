@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
+import random
 import time
 from collections import deque
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 
 import aiohttp
 
 from .ha import HomeAssistant
 from .icons import weather_icon
-from .panel import Panel, PanelError
+from .panel import Interrupted, Panel, PanelError
 from .render import Frame, Renderer
+from .scenes import SCENES, THEMES, feast_on, programme, theme_on
 from .schedule import EVENING, NIGHT, phase_at
-from .settings import Settings
+from .settings import SEASON, SURPRISE, Settings
 from .sources import Weather
 
 log = logging.getLogger(__name__)
@@ -32,6 +35,7 @@ class Notice:
     seconds: float
     keep: bool = False  # arriving while the screen is off: shown when it comes back on
     since: float = 0.0  # time.monotonic() when it arrived
+    film: bool = False  # a film played on demand: every message goes before it
 
 
 class Display:
@@ -51,6 +55,10 @@ class Display:
         self.last_error: str | None = None
         self._last_sent: bytes | None = None
         self._index = 0
+        self._last_surprise: str | None = None
+        self._deck: list[str] = []  # films the "surprise" pages have yet to play
+        self._deck_day: date | None = None
+        self._played: dict[str, float] = {}  # animation page -> time.monotonic() of its last film
         self._wake = asyncio.Event()
         self._blanked = False
         self.phase: str | None = None  # night mode: day / evening / night, None when off
@@ -165,13 +173,14 @@ class Display:
             log.info("screen back on: %d kept notification(s) to show", len(fresh))
         self.notices.extend(fresh)
 
-    def notify(self, frame: Frame, label: str, seconds: float | None = None, keep: bool = False) -> None:
+    def notify(self, frame: Frame, label: str, seconds: float | None = None, keep: bool = False,
+               film: bool = False) -> None:
         seconds = seconds or self.settings.notify_seconds
-        if frame.kind == "gif":
+        if frame.kind == "gif" and not film:
             seconds = max(seconds, 2 * frame.seconds)  # let a scrolling GIF come round twice
         elif frame.kind == "text":
             seconds = max(seconds, 1.2 * frame.seconds)  # at least one full pass of the panel's scroll
-        notice = Notice(label, frame, seconds, keep, time.monotonic())
+        notice = Notice(label, frame, seconds, keep, time.monotonic(), film)
         if not self.settings.screen_on:
             if keep:
                 self.held.append(notice)
@@ -179,19 +188,34 @@ class Display:
             else:
                 log.info("screen is off: %s dropped", label)
             return
-        self.notices.append(notice)
+        self._queue(notice)
+
+    def _queue(self, notice: Notice) -> None:
+        """Messages in order of arrival, films after them; a message also stops a film on its way or playing."""
+        if notice.film:
+            self.notices.append(notice)
+        else:
+            place = next((i for i, n in enumerate(self.notices) if n.film), len(self.notices))
+            self.notices.insert(place, notice)
+            self.panel.interrupt.set()
         self._wake.set()
 
     def notify_text(self, data: dict) -> Frame:
         """Render and queue a text notification; raises ValueError on bad input."""
         text = str(data.get("text") or "").strip()
-        if not text:
-            raise ValueError("'text' is required")
+        effect = data.get("effect") or None
+        if effect == SEASON:
+            theme = theme_on(datetime.now().date())
+            effect = THEMES[theme].star if theme else None
+            if not text and not theme:
+                raise ValueError("no film is in season")
+        if not text and effect not in SCENES:
+            raise ValueError("'text' is required (unless 'effect' is an animation)")
         frame = self.renderer.text(text, data.get("color") or "ffffff", data.get("icon") or None,
-                                   data.get("bg") or "000000", data.get("effect") or None)
+                                   data.get("bg") or "000000", effect)
         seconds = data.get("seconds")
         keep = data.get("keep") in (True, 1) or str(data.get("keep", "")).lower() in ("true", "1", "yes", "on")
-        self.notify(frame, f"message: {text[:40]}", float(seconds) if seconds else None, keep)
+        self.notify(frame, f"message: {text[:40]}" if text else f"animation: {effect}", float(seconds) if seconds else None, keep, film=not text)
         return frame
 
     def on_ha_notify(self, data: dict) -> None:
@@ -202,6 +226,7 @@ class Display:
 
     def pause(self, minutes: float) -> None:
         self.paused_until = time.monotonic() + minutes * 60
+        self.panel.interrupt.set()
         self._wake.set()
 
     def resume(self) -> None:
@@ -232,11 +257,38 @@ class Display:
                 return None  # not rendered yet, or the template chose to show nothing
             return self.renderer.text(text, page.get("color", "ffffff"), page.get("icon"),
                                       effect=page.get("effect"))
+        if kind == "animation":
+            if not self._film_due(page):
+                return None
+            name = self._next_surprise() if page["scene"] == SURPRISE else page["scene"]
+            if name is None:
+                return None  # no theme in season
+            frame = self.renderer.text("", effect=name)
+            loops = math.ceil(page["seconds"] / frame.seconds)  # whole loops: no film cut half way
+            return replace(frame, seconds=loops * frame.seconds)
         return None
+
+    def _next_surprise(self) -> str | None:
+        """The next film of the programme, which starts afresh every day."""
+        today = datetime.now().date()
+        if not self._deck or self._deck_day != today:
+            self._deck, self._deck_day = programme(today), today
+            if len(self._deck) > 1 and self._deck[0] == self._last_surprise:
+                self._deck.append(self._deck.pop(0))  # never the same one twice in a row
+        self._last_surprise = self._deck.pop(0) if self._deck else None
+        return self._last_surprise
+
+    def _film_due(self, page: dict) -> bool:
+        """Films are rare enough to stay a treat, except on feast days."""
+        last = self._played.get(page["id"])
+        if last is None or feast_on(datetime.now().date()):
+            return True
+        return time.monotonic() - last >= page["every"] * 60
 
     @staticmethod
     def page_label(page: dict) -> str:
-        names = {"clock": "clock", "date": "date", "weather": "weather"}
+        names = {"clock": "clock", "date": "date", "weather": "weather",
+                 "animation": f"animation: {page.get('scene')}"}
         return page.get("name") or names.get(page["type"], page["id"])
 
     # ---- loop --------------------------------------------------------------
@@ -252,17 +304,21 @@ class Display:
         except TimeoutError:
             pass
 
-    async def _show(self, label: str, frame: Frame) -> bool:
+    async def _show(self, label: str, frame: Frame, yielding: bool = False) -> bool:
+        """Raises Interrupted if yielding and something more urgent came up during the upload."""
         if frame.data == self._last_sent:
             self.current = label
             return True
         try:
             if frame.kind == "gif":
-                await self.panel.send_gif(frame.data)
+                await self.panel.send_gif(frame.data, yielding)
             elif frame.kind == "text":
                 await self.panel.send_text(frame.data)
             else:
                 await self.panel.send_png(frame.data)
+        except Interrupted:
+            self._last_sent = None
+            raise
         except PanelError as error:
             self.last_error = str(error)
             self._last_sent = None
@@ -288,6 +344,7 @@ class Display:
         empty = 0
         while True:
             self._wake.clear()
+            self.panel.interrupt.clear()
             await self._apply_schedule()
             if not self.settings.screen_on:
                 await self._screen_off()
@@ -304,9 +361,14 @@ class Display:
 
             if self.notices:
                 notice = self.notices.popleft()
-                if await self._show(notice.label, notice.frame):
+                try:
+                    shown = await self._show(notice.label, notice.frame, yielding=notice.film)
+                except Interrupted:
+                    self.notices.append(notice)  # films wait at the end of the queue
+                    continue
+                if shown:
                     failures = 0
-                    await self._sleep(notice.seconds, interruptible=False)
+                    await self._sleep(notice.seconds, interruptible=notice.film)
                 else:
                     failures += 1
                     await self._sleep(min(60, 5 * failures))
@@ -331,8 +393,17 @@ class Display:
                     await self._sleep(5)
                 continue
             empty = 0
-            if await self._show(self.page_label(page), frame):
+            try:
+                shown = await self._show(self.page_label(page), frame, yielding=True)
+            except Interrupted:
+                self._index -= 1  # this page again, after the message
+                if page["type"] == "animation" and page["scene"] == SURPRISE and self._last_surprise:
+                    self._deck.insert(0, self._last_surprise)  # and the same film
+                continue
+            if shown:
                 failures = 0
+                if page["type"] == "animation":
+                    self._played[page["id"]] = time.monotonic()
                 await self._sleep(max(self.settings.page_seconds, frame.seconds))
             else:
                 failures += 1

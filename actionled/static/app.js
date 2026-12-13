@@ -17,7 +17,8 @@ async function api(method, path, body) {
 
 const hex = (c) => (c || "").replace(/^#/, "");
 const toColorInput = (c) => "#" + (hex(c) || "ffffff").padStart(6, "0").slice(0, 6);
-const TYPE_NAMES = { clock: "Clock", date: "Date", weather: "Weather", text: "Text", ha: "Home Assistant" };
+const TYPE_NAMES = { clock: "Clock", date: "Date", weather: "Weather", text: "Text", ha: "Home Assistant",
+                     animation: "Animation" };
 const HA_STATES = {
   connected: ["Home Assistant connected", "ok"],
   connecting: ["Home Assistant: connecting…", "warn"],
@@ -27,6 +28,7 @@ const HA_STATES = {
 };
 
 let icons = [];
+let scenes = [];
 let pages = [];
 let lastShowing = null;
 let previewStamp = 0;
@@ -76,7 +78,8 @@ async function pollStatus() {
     text: "Washing machine done!"
     icon: bell          # optional: ${icons.join(", ")}
     color: "00ff80"     # optional
-    seconds: 20         # optional`;
+    seconds: 20         # optional
+    effect: santa       # optional: ${scenes.map((s) => s.name).join(", ")}`;
     window.haValues = s.ha_values || {};
     window.haErrors = s.ha_errors || {};
     if (s.showing !== lastShowing) {
@@ -96,6 +99,45 @@ function fillIconSelects() {
   for (const sel of $$(".icon-select")) {
     sel.innerHTML = '<option value="">none</option>' + icons.map((i) => `<option>${i}</option>`).join("");
   }
+}
+
+function fillScenes() {
+  for (const sel of $$(".effect-select")) {
+    const group = document.createElement("optgroup");
+    group.label = "over an animation";
+    group.append(...scenes.map((s) => new Option(s.name, s.name)));
+    sel.append(group);
+  }
+  $("#scene-select").append(new Option("surprise (the films of the season)", "surprise"),
+                            ...scenes.map((s) => new Option(s.name, s.name)));
+  const groups = {};
+  for (const s of scenes) {
+    if (!groups[s.theme]) {
+      const title = document.createElement("h3");
+      title.textContent = s.theme[0].toUpperCase() + s.theme.slice(1) + (s.in_season ? " (in season)" : "");
+      groups[s.theme] = document.createElement("div");
+      groups[s.theme].className = "scenes";
+      $("#scenes").append(title, groups[s.theme]);
+    }
+  }
+  scenes.forEach((s) => {
+    const b = document.createElement("button");
+    b.className = "scene";
+    b.title = `Play ${s.name} on the panel`;
+    b.innerHTML = `<img loading="lazy" alt=""><span></span>`;
+    $("img", b).src = "/api/render?effect=" + encodeURIComponent(s.name);
+    $("span", b).textContent = s.name;
+    b.addEventListener("click", async () => {
+      try {
+        await api("POST", "/api/notify", { effect: s.name, seconds: s.seconds });
+        $("span", b).textContent = "on its way…";
+      } catch (e) {
+        $("span", b).textContent = e.message;
+      }
+      setTimeout(() => { $("span", b).textContent = s.name; }, 2500);
+    });
+    groups[s.theme].append(b);
+  });
 }
 
 function previewUrl(text, color, icon, effect) {
@@ -134,6 +176,7 @@ notifyForm.addEventListener("submit", async (ev) => {
 
 function pageSummary(p) {
   if (p.type === "text") return p.text;
+  if (p.type === "animation") return `${p.scene}, ${p.every ? `every ${p.every} min` : "every round"}`;
   if (p.type === "ha") {
     const v = (window.haValues || {})[p.id];
     const err = (window.haErrors || {})[p.id];
@@ -155,7 +198,7 @@ function renderPages() {
       <span class="label"><b></b><small></small></span>
       <button class="ghost icon" data-move="-1" ${i === 0 ? "disabled" : ""} title="Move up">↑</button>
       <button class="ghost icon" data-move="1" ${i === pages.length - 1 ? "disabled" : ""} title="Move down">↓</button>
-      ${["text", "ha"].includes(p.type) ? '<button class="ghost icon" data-edit title="Edit">✎</button>' : ""}
+      ${["text", "ha", "animation"].includes(p.type) ? '<button class="ghost icon" data-edit title="Edit">✎</button>' : ""}
       <button class="ghost icon" data-del title="Delete">✕</button>`;
     $("b", li).textContent = title;
     $("small", li).textContent = pageSummary(p);
@@ -200,6 +243,9 @@ function openPageDialog(page) {
   f.color.value = toColorInput(page.color || "ffffff");
   f.icon.value = page.icon || "";
   f.effect.value = page.effect || "scroll";
+  f.scene.value = page.scene || "surprise";
+  f.seconds.value = page.seconds || 10;
+  f.every.value = page.every ?? 10;
   $("#page-dialog-title").textContent = (page.id ? "Edit: " : "New page: ") + TYPE_NAMES[page.type];
   $$("[data-for]", pageForm).forEach((el) => { el.hidden = !el.dataset.for.split(" ").includes(page.type); });
   const v = (window.haValues || {})[page.id];
@@ -211,6 +257,10 @@ function openPageDialog(page) {
 
 const updatePagePreview = debounce(() => {
   const f = pageForm.elements;
+  if (f.type.value === "animation") {
+    const name = f.scene.value === "surprise" ? scenes[Math.floor(Math.random() * scenes.length)].name : f.scene.value;
+    $("#page-preview").src = previewUrl("", "", "", name);
+  }
   if (f.type.value === "text") $("#page-preview").src = previewUrl(f.text.value, f.color.value, f.icon.value, f.effect.value);
 }, 250);
 pageForm.addEventListener("input", updatePagePreview);
@@ -219,8 +269,12 @@ pageForm.addEventListener("submit", async (ev) => {
   if (ev.submitter && ev.submitter.value !== "save") return;
   ev.preventDefault();
   const f = pageForm.elements;
-  const body = { type: f.type.value, name: f.name.value, color: hex(f.color.value), icon: f.icon.value || null,
+  let body = { type: f.type.value, name: f.name.value, color: hex(f.color.value), icon: f.icon.value || null,
                  effect: f.effect.value };
+  if (body.type === "animation") {
+    body = { type: "animation", name: f.name.value, scene: f.scene.value, seconds: Number(f.seconds.value) || 10,
+             every: f.every.value === "" ? 10 : Number(f.every.value) };
+  }
   if (body.type === "text") body.text = f.text.value;
   if (body.type === "ha") body.template = f.template.value;
   try {
@@ -236,7 +290,7 @@ pageForm.addEventListener("submit", async (ev) => {
 
 $$("[data-add]").forEach((b) => b.addEventListener("click", async () => {
   const type = b.dataset.add;
-  if (["text", "ha"].includes(type)) return openPageDialog({ type });
+  if (["text", "ha", "animation"].includes(type)) return openPageDialog({ type });
   await api("POST", "/api/pages", { type });
   await loadPages();
 }));
@@ -295,7 +349,9 @@ $("#btn-resume").addEventListener("click", async () => { await api("POST", "/api
 
 (async () => {
   icons = await api("GET", "/api/icons");
+  scenes = await api("GET", "/api/scenes");
   fillIconSelects();
+  fillScenes();
   notifyForm.elements.icon.value = "bell";
   updateNotifyPreview();
   await Promise.all([loadSettings(), loadPages(), pollStatus()]);

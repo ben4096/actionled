@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass, field, fields
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from .scenes import SCENES
+
 log = logging.getLogger(__name__)
 
 
@@ -26,7 +28,9 @@ def data_dir() -> Path:
     return Path.home() / ".actionled"
 
 
-PAGE_TYPES = ("clock", "date", "weather", "text", "ha")
+PAGE_TYPES = ("clock", "date", "weather", "text", "ha", "animation")
+SURPRISE = "surprise"  # an animation page that plays another film of the season each time
+SEASON = "season"  # effect of an alert: the star film of the season, or nothing out of season
 
 
 def default_pages() -> list[dict]:
@@ -44,7 +48,7 @@ class Settings:
     bridge: str = ""  # ESPHome Bluetooth proxy "host[:port]" (bridge/); empty: this machine's adapter
     width: int = 64
     height: int = 16
-    chunk_size: int = 244
+    chunk_size: int = 512  # at most what the Bluetooth link accepts (MTU - 3)
     fast_write: bool = True
     # screen: "panel" uses the panel's own command, "software" dims / blanks the frames we send
     brightness: int = 100
@@ -149,7 +153,7 @@ _TIMES = {"dim_at": ("sunset",), "off_at": ("",), "on_at": ()}  # key -> extra a
 # value: the panel's own effect code, or None for an animation actionLED draws itself.
 # (The panel's own snow, code 7, looked poor: "snow" is drawn here instead.)
 EFFECTS = {"scroll": 1, "scroll_right": 2, "fixed": 0, "blink": 5, "breathe": 6, "laser": 8,
-           "snow": None, "christmas": None}
+           "snow": None, "christmas": None, **dict.fromkeys(SCENES)}
 
 
 def parse_hhmm(text: str):
@@ -205,6 +209,20 @@ def normalize_page(page: dict) -> dict:
         out["effect"] = page.get("effect") or "scroll"
         if out["effect"] not in EFFECTS:
             raise ValueError(f"effect must be one of {', '.join(EFFECTS)}")
+    if kind == "animation":
+        out["name"] = str(page.get("name") or "").strip()
+        out["scene"] = page.get("scene") or SURPRISE
+        if out["scene"] != SURPRISE and out["scene"] not in SCENES:
+            raise ValueError(f"scene must be {SURPRISE} or one of {', '.join(SCENES)}")
+        try:
+            out["seconds"] = max(3.0, min(600.0, float(page.get("seconds") or 10)))
+        except (TypeError, ValueError):
+            raise ValueError(f"invalid value for seconds: {page.get('seconds')!r}") from None
+        try:
+            # minutes between two films; 0: in every round of the carousel
+            out["every"] = max(0.0, min(1440.0, float(page.get("every", 10))))
+        except (TypeError, ValueError):
+            raise ValueError(f"invalid value for every: {page.get('every')!r}") from None
     if kind == "text":
         out["text"] = str(page.get("text") or "").strip()
         if not out["text"]:

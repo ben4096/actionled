@@ -13,6 +13,7 @@ from string import hexdigits
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps, ImageSequence
 
 from .icons import ICON_SIZE, ICONS, PALETTE, draw_icon
+from .scenes import SCENES, outline
 from .settings import EFFECTS, Settings
 
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -49,6 +50,11 @@ class Frame:
         return self.preview if self.preview is not None else self.data
 
 
+SCENE_DIM = 0.45  # brightness of a scene behind a text
+CARD_SECONDS = 1.5  # how long each group of words stays on a scene
+MAX_CARDS = 5
+MIN_TEXT_FILM = 4.0  # seconds of film behind a short text
+FADE = 6  # frames
 GLYPH_W, GLYPH_H = 8, 16
 MAX_GLYPHS = 255
 NATIVE_PX_PER_S_PER_SPEED = 0.5  # rough panel scroll rate per speed unit, used only to time notifications
@@ -158,6 +164,10 @@ class Renderer:
         draw.fontmode = "1"  # crisp pixels, no antialiasing
         return img, draw
 
+    def _width(self, text: str) -> int:
+        """Width as drawn: without antialiasing ("1") glyphs can be wider than the default measure says."""
+        return int(self.font.getlength(text, "1"))
+
     def _text_y(self) -> int:
         ascent, descent = self.font.getmetrics()
         return (self.h - (ascent + descent)) // 2
@@ -197,12 +207,17 @@ class Renderer:
         x0 = ICON_SIZE + 3 if icon else 0
         area = self.w - x0
         y = self._text_y()
-        width = int(self.font.getlength(text))
+        width = self._width(text)
 
         if effect and effect not in EFFECTS:
             raise ValueError(f"unknown effect {effect!r}; choose from: {', '.join(EFFECTS)}")
         if effect in ("snow", "christmas"):
             return self.snow_scene(text, fg, icon, festive=effect == "christmas")
+        if effect in SCENES:
+            frame = self.scene(effect, text, fg, icon)
+            if frame is not None:
+                return frame
+            effect = None  # too long to read over a scene: plain scrolling text
         special = effect not in (None, "", "scroll")  # an effect only the panel can play
 
         if width <= area and not special:
@@ -235,6 +250,83 @@ class Renderer:
             draw_icon(palette_src, icon)
         return Frame("gif", self._gif(frames, self.ms, palette_src), len(frames) * self.ms / 1000)
 
+    # ---- animated films (scenes.py), alone or behind a text ---------------------
+
+    def scene(self, name: str, text: str = "", fg: tuple = (255, 255, 255), icon: str | None = None) -> Frame | None:
+        """A film as it is, or the beginning of it behind a text, a few words at a time.
+
+        Returns None when the text would need more than MAX_CARDS screens.
+        """
+        film = SCENES[name]
+        fits = (self.w, self.h) == (64, 16)
+        if not text and not icon:
+            if fits and self.dim >= 1:
+                return Frame("gif", film.data, film.seconds, film.screen)
+            frames = [self._fitted(f) for f in film.pictures()]
+            return Frame("gif", self._gif(frames, film.ms, self._sheet(frames)), film.seconds)
+
+        x0 = ICON_SIZE + 3 if icon else 0
+        cards = self._cards(text, self.w - x0 - 1) if text else []
+        if len(cards) > MAX_CARDS:
+            return None
+        # A message must not wait for a big upload: a few seconds of film, at half its frame rate.
+        ms = film.ms * 2
+        count = round(max(MIN_TEXT_FILM, len(cards) * CARD_SECONDS) * 1000 / ms)
+        frames = [self._fitted(f) for f in film.pictures(step=2, count=count + FADE)]
+        for i in range(min(FADE, len(frames) - count)):  # melt the end into the beginning
+            frames[i] = Image.blend(frames[count + i], frames[i], (i + 1) / (FADE + 1))
+        frames = [f.point(lambda v: int(v * SCENE_DIM)) for f in frames[:count]]
+        masks = [self._card_mask(card, x0) for card in cards] or [None]
+        tile = Image.new("RGB", (self.w, self.h), (0, 0, 0))
+        silhouette = Image.new("1", (self.w, self.h), 0)
+        if icon:
+            draw_icon(tile, icon)
+            silhouette.paste(tile.convert("L").point(lambda v: 255 if v else 0, "1"), (0, 0))
+        for i, frame in enumerate(frames):
+            mask = masks[i * len(masks) // len(frames)]
+            if mask is not None:
+                outline(frame, mask, fg)
+            if icon:
+                outline(frame, silhouette, (0, 0, 0))
+                frame.paste(tile, (0, 0), silhouette)
+        return Frame("gif", self._gif(frames, ms, self._sheet(frames)), len(frames) * ms / 1000)
+
+    def _fitted(self, img: Image.Image) -> Image.Image:
+        return img if img.size == (self.w, self.h) else ImageOps.fit(img, (self.w, self.h), Image.BOX)
+
+    def _sheet(self, frames: list[Image.Image]) -> Image.Image:
+        """Some of the frames in one picture, to choose the colours of the GIF from."""
+        picked = frames[:: max(1, len(frames) // 40)]
+        sheet = Image.new("RGB", (self.w, self.h * len(picked)))
+        for i, frame in enumerate(picked):
+            sheet.paste(frame, (0, i * self.h))
+        return sheet
+
+    def _cards(self, text: str, area: int) -> list[str]:
+        """Split a text into groups of words that each fit the screen."""
+        cards: list[str] = []
+        line = ""
+        for word in text.split():
+            if line and self._width(f"{line} {word}") <= area:
+                line += " " + word
+                continue
+            if line:
+                cards.append(line)
+            while self._width(word) > area and len(word) > 1:  # one word wider than the screen
+                cut = next(i for i in range(len(word) - 1, 0, -1) if i == 1 or self._width(word[:i]) <= area)
+                cards.append(word[:cut])
+                word = word[cut:]
+            line = word
+        return cards + [line] if line else cards
+
+    def _card_mask(self, card: str, x0: int) -> Image.Image:
+        mask = Image.new("1", (self.w, self.h), 0)
+        draw = ImageDraw.Draw(mask)
+        draw.fontmode = "1"
+        x = x0 + (self.w - x0 - self._width(card)) // 2
+        draw.text((x, self._text_y()), card, font=self.font, fill=1)
+        return mask
+
     # ---- snow scene: drawn here, played by the panel as a GIF ---------------
 
     def _draw_text(self, draw: ImageDraw.ImageDraw, xy: tuple[int, int], text: str, fg: tuple,
@@ -248,7 +340,7 @@ class Renderer:
         for i, ch in enumerate(text):
             if ch.strip():
                 # position from the whole prefix keeps the font's kerning
-                draw.text((x + self.font.getlength(text[:i]), y), ch, font=self.font, fill=colors[n % 2])
+                draw.text((x + self._width(text[:i]), y), ch, font=self.font, fill=colors[n % 2])
                 n += 1
 
     def snow_scene(self, text: str, fg: tuple, icon: str | None, festive: bool = False) -> Frame:
@@ -259,7 +351,7 @@ class Renderer:
         """
         x0 = ICON_SIZE + 3 if icon else 0
         area = self.w - x0
-        width = int(self.font.getlength(text))
+        width = self._width(text)
         y = self._text_y()
         scroll = width > area
         strip = width + 24
@@ -331,7 +423,7 @@ class Renderer:
         if icon:
             segments.append(self._icon_mono(icon))
         area = self.w - (16 if icon else 0)
-        text_w = int(self.font.getlength(text))
+        text_w = self._width(text)
         if effect not in (1, 2) and text_w > area:
             effect = 1  # blink, fixed, laser... show one screen only: the end would be cut off
         scrolling = effect in (1, 2)
@@ -353,7 +445,7 @@ class Renderer:
 
     def _text_strip(self, text: str, width: int | None = None, x: int = 1) -> Image.Image:
         if width is None:
-            width = int(self.font.getlength(text)) + 2 + 16  # 16 px gap before the text comes round again
+            width = self._width(text) + 2 + 16  # 16 px gap before the text comes round again
         width = -(-width // GLYPH_W) * GLYPH_W
         img = Image.new("1", (width, GLYPH_H), 0)
         draw = ImageDraw.Draw(img)
