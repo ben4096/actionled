@@ -566,6 +566,34 @@ def test_halloween():
     assert programme(date(2027, 10, 30)) == programme(date(2027, 11, 1)) == []
 
 
+def test_st_davids_day():
+    for year in (2027, 2028):  # 2028 is a leap year
+        assert stars_on(date(year, 3, 1)) == (["daffodils", "dragon", "valley"], True)
+        assert programme(date(year, 3, 1)) == ["daffodils", "dragon", "valley"]
+        assert programme(date(year, 3, 2)) == []
+    assert programme(date(2027, 2, 28)) == programme(date(2028, 2, 29)) == []
+
+
+def test_a_film_asked_for_plays_to_its_end():
+    from actionled.display import Display
+    from actionled.render import Renderer
+    from actionled.settings import Settings
+
+    class FakePanel:
+        interrupt = asyncio.Event()
+
+    class FakeHA:
+        def set_templates(self, templates):
+            pass
+
+    settings = Settings()
+    display = Display(settings, FakePanel(), Renderer(settings), FakeHA(), None)
+    settings.screen_on = True
+    display.notify_text({"effect": "dragon"})
+    display.notify_text({"effect": "dragon", "seconds": 5})
+    assert [n.seconds for n in display.notices] == [SCENES["dragon"].seconds, 5] and SCENES["dragon"].seconds > 18
+
+
 def test_no_film_for_the_year():
     assert countdown_on(date(2026, 12, 31)).name == "midnight-2027" and "midnight" not in listed_on(date(2026, 12, 31))
     late = date(2050, 12, 31)

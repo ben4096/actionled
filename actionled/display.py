@@ -178,7 +178,7 @@ class Display:
 
     def notify(self, frame: Frame, label: str, seconds: float | None = None, keep: bool = False,
                film: bool = False) -> None:
-        seconds = seconds or self.settings.notify_seconds
+        seconds = seconds or (frame.seconds if film else self.settings.notify_seconds)  # a film plays to its end
         if frame.kind == "gif" and not film:
             seconds = max(seconds, 2 * frame.seconds)  # let a scrolling GIF come round twice
         elif frame.kind == "text":

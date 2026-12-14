@@ -53,6 +53,9 @@ THEMES = {
         (12, 31): ("paris", "champagne", "sparkler"),
         (1, 1): ("jackpot", "sparkler", "paris", "champagne"),
     }),
+    "stdavid": Theme((3, 1), (3, 1), "daffodils", {
+        (3, 1): ("daffodils", "dragon", "valley"),
+    }),
     "halloween": Theme((10, 31), (10, 31), "manor", {
         (10, 31): ("manor", "pumpkins", "eyes", "potion", "skeletons"),
     }),

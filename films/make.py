@@ -9,12 +9,14 @@ import engine
 import halloween
 import newyear
 import seasons
+import stdavid
 
 YEARS = range(2027, 2031)  # the films that show the new year, one for each; after that, "midnight" has none
 THEMES = {
     "christmas": {**christmas1.FILMS, **christmas2.FILMS, **christmas3.FILMS},
     "newyear": {"paris": newyear.paris, "champagne": newyear.champagne, "sparkler": newyear.sparkler,
                 **{f"jackpot-{y}": newyear.jackpot(y) for y in YEARS}, **{f"midnight-{y}": newyear.midnight(y) for y in YEARS}, "midnight": newyear.midnight(None)},
+    "stdavid": stdavid.FILMS,
     "seasons": seasons.FILMS,
     "halloween": halloween.FILMS,
 }

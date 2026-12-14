@@ -119,19 +119,21 @@ text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 | 1 to 30 December | `santa`, `express`, `living-room`, `magic`, `baubles`, `lights`, `snowball`, `northern`, `present` |
 | 31 December | `paris`, `champagne`, `sparkler`; at 23:59:50, `midnight-<year>` |
 | 1 January | `jackpot-<year>` and the three above |
+| 1 March, St David's Day | `daffodils`, `dragon`, `valley` |
 | 31 October | `manor`, `pumpkins`, `eyes`, `potion`, `skeletons` |
 | First day of each season | `spring`, `summer`, `autumn`, `winter` (the dates are computed) |
 | Birthdays | `<name>-party`, `<name>-cake-<age>`, `<name>-balloons-<age>` |
 
 ![New Year](docs/newyear.gif)
 ![The first day of each season](docs/seasons.gif)
+![St David's Day](docs/stdavid.gif)
 ![Halloween](docs/halloween.gif)
 
 Three ways to use them:
 
 - an "Animation" page in the carousel, with one film or `surprise`: the films of the current season in turn,
   every 10 minutes by default. On feast days (24, 25, 26 and 31 December,
-  1 January, 31 October, birthdays, family days) there is one in every round, and the films of the day come back one time in two. Out of season, the page is skipped;
+  1 January, 1 March, 31 October, birthdays, family days) there is one in every round, and the films of the day come back one time in two. Out of season, the page is skipped;
 - `{"effect": "santa"}` as an alert: the film alone (`"season"`: the star film of the season, whatever it is);
 - the same with a `text`: a few seconds of the film, dimmed, behind the text, which is shown a few words at a
   time when it is too wide (a very long one falls back to plain scrolling).
