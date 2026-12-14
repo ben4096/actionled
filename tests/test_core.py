@@ -573,3 +573,28 @@ def test_no_film_for_the_year():
     assert countdown_on(date(2050, 12, 30)) is None
     assert "midnight" not in programme(late)  # a countdown out of time would be a lie
     assert programme(date(2051, 1, 1)) == ["sparkler", "paris", "champagne"]
+
+
+def test_the_page_and_its_script_are_always_checked_for_updates():
+    from aiohttp import web as aioweb
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from actionled.web import make_app
+
+    class FakeDisplay:
+        def status(self):
+            return {}
+
+    async def scenario():
+        app = make_app(None, FakeDisplay())
+        assert isinstance(app, aioweb.Application)
+        async with TestClient(TestServer(app)) as client:
+            for path in ("/", "/static/app.js", "/static/style.css", "/api/status"):
+                answer = await client.get(path)
+                assert answer.status == 200
+                assert answer.headers["Cache-Control"] == "no-cache", path
+            etag = (await client.get("/static/app.js")).headers["ETag"]
+            again = await client.get("/static/app.js", headers={"If-None-Match": etag})
+            assert again.status == 304 and again.headers["Cache-Control"] == "no-cache"
+
+    asyncio.run(scenario())

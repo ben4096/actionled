@@ -52,6 +52,12 @@ async def _json(request: web.Request) -> dict:
     return data
 
 
+async def _revalidate(_request: web.Request, response: web.StreamResponse) -> None:
+    # Without this header a browser guesses how long to keep the page and its script, each
+    # on its own: after an update, an old page running the new script shows but does nothing.
+    response.headers.setdefault("Cache-Control", "no-cache")
+
+
 def make_app(settings: Settings, display: Display) -> web.Application:
     routes = web.RouteTableDef()
 
@@ -225,6 +231,7 @@ def make_app(settings: Settings, display: Display) -> web.Application:
     app = web.Application(client_max_size=8 * 1024 * 1024)
     app.add_routes(routes)
     app.router.add_static("/static", STATIC)
+    app.on_response_prepare.append(_revalidate)
     return app
 
 
