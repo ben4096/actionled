@@ -9,12 +9,16 @@ then bloom onto their neighbours and turn white at their heart, as in a photogra
 
 from __future__ import annotations
 
-import io
 import math
 from pathlib import Path
 
+import sys
+
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from actionled import gif  # noqa: E402
 
 W, H = 64, 16
 TAU = math.tau
@@ -215,9 +219,10 @@ def _gif(frames, ms: int, gamma: float) -> bytes:
     sheet = Image.fromarray(np.concatenate(pick))
     palette = sheet.quantize(127, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE)
     q = [Image.fromarray(f).quantize(palette=palette, dither=Image.Dither.NONE) for f in imgs]
-    buf = io.BytesIO()
-    q[0].save(buf, format="GIF", save_all=True, append_images=q[1:], duration=ms, loop=0, optimize=True)
-    return buf.getvalue()
+    rgb = palette.getpalette()[: 3 * gif.TRANSPARENT]
+    colours = [tuple(rgb[i : i + 3]) for i in range(0, len(rgb), 3)]
+    # one palette for the whole film: the panel freezes on films whose frames carry their own
+    return gif.encode(imgs[0].shape[1], imgs[0].shape[0], colours, [f.tobytes() for f in q], [ms] * len(q))
 
 
 def save(name: str, frames: list, ms: int, theme: str, out: Path) -> dict[str, int]:

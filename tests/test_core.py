@@ -626,3 +626,38 @@ def test_the_page_and_its_script_are_always_checked_for_updates():
             assert again.status == 304 and again.headers["Cache-Control"] == "no-cache"
 
     asyncio.run(scenario())
+
+
+def test_films_have_one_palette():
+    """The panel freezes on the first frame of a GIF whose frames carry their own colour table."""
+    from pathlib import Path
+
+    from actionled.gif import local_tables
+    films = sorted((Path(__file__).parent.parent / "actionled" / "films").glob("*/*.gif"))
+    assert films
+    assert [f.name for f in films if local_tables(f.read_bytes())] == []
+
+
+def test_repack_is_lossless_and_drops_local_tables():
+    from actionled.gif import TABLE, local_tables, repack
+    # Pillow's own output for a film that starts nearly black: a 2-colour global table, bigger local ones
+    frames = []
+    for i in range(30):
+        img = Image.new("RGB", (64, 16))
+        for x in range(min(64, i * 3)):
+            img.putpixel((x, (x + i) % 16), (40 * ((x + i) % 6), 255 - 30 * (x % 7), 200))
+        frames.append(img)
+    frames.append(frames[-1].copy())  # an unchanged frame is merged into the one before
+    buf = BytesIO()
+    frames[0].save(buf, format="GIF", save_all=True, append_images=frames[1:], duration=50, loop=0, optimize=True)
+    old = buf.getvalue()
+    assert local_tables(old)
+    new = repack(old)
+    assert local_tables(new) == 0 and new[10] & 7 == TABLE.bit_length() - 2
+
+    def timeline(data):
+        out = []
+        for f in ImageSequence.Iterator(Image.open(BytesIO(data))):
+            out += [f.convert("RGB").tobytes()] * (f.info["duration"] // 10)
+        return out
+    assert timeline(new) == timeline(old)
