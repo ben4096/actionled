@@ -129,7 +129,7 @@ text too long for the screen scrolls instead. Use pure colours (`ff0000`, not
 ![St David's Day](docs/stdavid.gif)
 ![Halloween](docs/halloween.gif)
 
-Three ways to use them:
+A film always plays whole, twice, before the panel moves on. Three ways to use them:
 
 - an "Animation" page in the carousel, with one film or `surprise`: the films of the current season in turn,
   every 10 minutes by default. On feast days (24, 25, 26 and 31 December,

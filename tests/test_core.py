@@ -574,7 +574,7 @@ def test_st_davids_day():
     assert programme(date(2027, 2, 28)) == programme(date(2028, 2, 29)) == []
 
 
-def test_a_film_asked_for_plays_to_its_end():
+def test_a_film_always_plays_twice_in_full():
     from actionled.display import Display
     from actionled.render import Renderer
     from actionled.settings import Settings
@@ -591,7 +591,11 @@ def test_a_film_asked_for_plays_to_its_end():
     settings.screen_on = True
     display.notify_text({"effect": "dragon"})
     display.notify_text({"effect": "dragon", "seconds": 5})
-    assert [n.seconds for n in display.notices] == [SCENES["dragon"].seconds, 5] and SCENES["dragon"].seconds > 18
+    assert [n.seconds for n in display.notices] == [2 * SCENES["dragon"].seconds] * 2 and SCENES["dragon"].seconds > 18
+    # in the carousel too, whatever the page's own length
+    page = {"id": "f", "type": "animation", "scene": "dragon", "seconds": 10, "every": 10}
+    frame = asyncio.run(display.render_page(page))
+    assert frame.seconds == 2 * SCENES["dragon"].seconds
 
 
 def test_no_film_for_the_year():

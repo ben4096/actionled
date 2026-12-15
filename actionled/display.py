@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 COUNTDOWN_MARGIN = 28  # seconds its upload may take
 COUNTDOWN_LEAD = 60  # seconds before midnight when New Year's countdown starts uploading
 HOLD_HOURS = 12  # a kept notification older than this is stale by the time the screen comes back
+FILM_PLAYS = 2  # a film always plays whole, this many times
 
 
 @dataclass
@@ -178,7 +179,9 @@ class Display:
 
     def notify(self, frame: Frame, label: str, seconds: float | None = None, keep: bool = False,
                film: bool = False) -> None:
-        seconds = seconds or (frame.seconds if film else self.settings.notify_seconds)  # a film plays to its end
+        if film:
+            seconds = max(seconds or 0, FILM_PLAYS * frame.seconds)  # whole plays, never cut half way
+        seconds = seconds or self.settings.notify_seconds
         if frame.kind == "gif" and not film:
             seconds = max(seconds, 2 * frame.seconds)  # let a scrolling GIF come round twice
         elif frame.kind == "text":
@@ -266,7 +269,7 @@ class Display:
             if name is None:
                 return None  # no theme in season
             frame = self.renderer.text("", effect=name)
-            loops = math.ceil(page["seconds"] / frame.seconds)  # whole loops: no film cut half way
+            loops = max(FILM_PLAYS, math.ceil(page["seconds"] / frame.seconds))  # whole loops, never cut half way
             return replace(frame, seconds=loops * frame.seconds)
         return None
 
